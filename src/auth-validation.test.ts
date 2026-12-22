@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isStrongPassword, normalizeInvitationCodeInput, isInvitationCodeInputValid } from './auth-validation.js';
+import { isStrongPassword, normalizeInvitationCodeInput, isInvitationCodeInputValid } from './auth-validation.ts';
 
 test('strong passwords require length, a letter, a number, and a symbol', () => {
   assert.equal(isStrongPassword('TimePlus9!'), true);

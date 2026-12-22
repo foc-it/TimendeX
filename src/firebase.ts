@@ -1,19 +1,18 @@
-import { initializeApp } from 'firebase/app';
+import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { initializeAppCheck, ReCaptchaV3Provider, CustomProvider } from 'firebase/app-check';
-import { getAuth, connectAuthEmulator } from 'firebase/auth';
-import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
-import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
+import { getAuth, connectAuthEmulator, type Auth } from 'firebase/auth';
+import { getFirestore, connectFirestoreEmulator, type Firestore } from 'firebase/firestore';
+import { getFunctions, connectFunctionsEmulator, type Functions } from 'firebase/functions';
 import { Capacitor } from '@capacitor/core';
 import { FirebaseAppCheck } from '@capacitor-firebase/app-check';
 
-const keys = ['VITE_FIREBASE_API_KEY', 'VITE_FIREBASE_AUTH_DOMAIN', 'VITE_FIREBASE_PROJECT_ID', 'VITE_FIREBASE_APP_ID'];
+const keys = ['VITE_FIREBASE_API_KEY', 'VITE_FIREBASE_AUTH_DOMAIN', 'VITE_FIREBASE_PROJECT_ID', 'VITE_FIREBASE_APP_ID'] as const;
 export const firebaseReady = keys.every((key) => Boolean(import.meta.env[key]));
 export const missingFirebaseKeys = keys.filter((key) => !import.meta.env[key]);
 
-// Only use emulator in local dev mode if explicitly enabled, never in production builds
 export const isEmulator = Boolean(import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true' && import.meta.env.DEV);
 
-let app;
+let app: FirebaseApp | undefined;
 if (firebaseReady) {
   app = initializeApp({
     apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -29,7 +28,7 @@ if (firebaseReady) {
       try {
         FirebaseAppCheck.initialize({ isTokenAutoRefreshEnabled: true })
           .then(() => {
-            initializeAppCheck(app, {
+            initializeAppCheck(app!, {
               provider: new CustomProvider({
                 getToken: async () => {
                   try {
@@ -37,8 +36,8 @@ if (firebaseReady) {
                     if (!token) return { token: '', expireTimeMillis: 0 };
                     const parts = token.split('.');
                     if (parts.length > 1) {
-                      const payload = JSON.parse(atob(parts[1]));
-                      return { token, expireTimeMillis: payload.exp * 1000 };
+                      const payload = JSON.parse(atob(parts[1])) as { exp?: number };
+                      return { token, expireTimeMillis: (payload.exp || 0) * 1000 };
                     }
                     return { token, expireTimeMillis: Date.now() + 3600000 };
                   } catch {
@@ -66,9 +65,9 @@ if (firebaseReady) {
   }
 }
 
-export const auth = app ? getAuth(app) : null;
-export const db = app ? getFirestore(app) : null;
-export const functions = app ? getFunctions(app, import.meta.env.VITE_FUNCTIONS_REGION || 'asia-south1') : null;
+export const auth: Auth | null = app ? getAuth(app) : null;
+export const db: Firestore | null = app ? getFirestore(app) : null;
+export const functions: Functions | null = app ? getFunctions(app, import.meta.env.VITE_FUNCTIONS_REGION || 'asia-south1') : null;
 
 if (isEmulator && app) {
   const host = typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : '127.0.0.1';

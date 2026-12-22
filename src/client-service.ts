@@ -17,25 +17,26 @@ import {
   arrayRemove,
   addDoc
 } from 'firebase/firestore';
-import { updateProfile, deleteUser } from 'firebase/auth';
-import { auth, db } from './firebase.js';
-import { validateSalaryConfig, calculateEmployeePayroll } from './payroll.js';
+import { updateProfile, deleteUser, type User } from 'firebase/auth';
+import { auth, db } from './firebase.ts';
+import { validateSalaryConfig, calculateEmployeePayroll } from './payroll.ts';
+import type { AttendanceRecord, CompanyWorkSettings } from './types.ts';
 
 // --- Crypto & formatting helpers ---
-async function sha256Hex(str) {
+async function sha256Hex(str: string): Promise<string> {
   const buf = new TextEncoder().encode(str);
   const hashBuf = await crypto.subtle.digest('SHA-256', buf);
   const hashArr = Array.from(new Uint8Array(hashBuf));
   return hashArr.map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function randomHex(bytesCount = 16) {
+function randomHex(bytesCount = 16): string {
   const arr = new Uint8Array(bytesCount);
   crypto.getRandomValues(arr);
   return Array.from(arr).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function dayKey(date = new Date()) {
+function dayKey(date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata',
     year: 'numeric',
@@ -44,15 +45,30 @@ function dayKey(date = new Date()) {
   }).format(date);
 }
 
-function tenMinuteSlot(date = new Date()) {
+function tenMinuteSlot(date = new Date()): number {
   return Math.floor(date.getTime() / (10 * 60 * 1000));
 }
 
-export function computeWorkingAndLateMinutes(checkInVal, checkOutVal, settings = {}) {
+function toMs(val: any): number {
+  if (!val) return NaN;
+  if (typeof val === 'number') return val;
+  if (val instanceof Date) return val.getTime();
+  if (typeof val?.toMillis === 'function') return val.toMillis();
+  if (typeof val?.toDate === 'function') return val.toDate().getTime();
+  if (typeof val?._seconds === 'number') return val._seconds * 1000;
+  if (typeof val?.seconds === 'number') return val.seconds * 1000;
+  return Date.parse(String(val));
+}
+
+export function computeWorkingAndLateMinutes(
+  checkInVal: AttendanceRecord['checkIn'],
+  checkOutVal: AttendanceRecord['checkOut'],
+  settings: CompanyWorkSettings = {}
+): { workingMinutes: number; lateMinutes: number; earlyMinutes: number; overtimeMinutes: number; status: string } {
   if (!checkInVal) {
     return { workingMinutes: 0, lateMinutes: 0, earlyMinutes: 0, overtimeMinutes: 0, status: 'ABSENT' };
   }
-  const inMs = checkInVal?.toMillis ? checkInVal.toMillis() : (checkInVal?.toDate ? checkInVal.toDate().getTime() : Date.parse(checkInVal));
+  const inMs = toMs(checkInVal);
   if (isNaN(inMs)) {
     return { workingMinutes: 0, lateMinutes: 0, earlyMinutes: 0, overtimeMinutes: 0, status: 'ABSENT' };
   }
@@ -62,7 +78,7 @@ export function computeWorkingAndLateMinutes(checkInVal, checkOutVal, settings =
   const scheduledTime = new Date(inDate);
   scheduledTime.setHours(h, m, 0, 0);
 
-  let scheduledEndTime = null;
+  let scheduledEndTime: Date | null = null;
   if (settings.scheduledEnd) {
     const [endH, endM] = settings.scheduledEnd.split(':').map(Number);
     scheduledEndTime = new Date(inDate);
@@ -89,7 +105,7 @@ export function computeWorkingAndLateMinutes(checkInVal, checkOutVal, settings =
     };
   }
 
-  let outMs = checkOutVal?.toMillis ? checkOutVal.toMillis() : (checkOutVal?.toDate ? checkOutVal.toDate().getTime() : Date.parse(checkOutVal));
+  let outMs = toMs(checkOutVal);
   if (isNaN(outMs)) {
     return {
       workingMinutes: 0,
@@ -155,36 +171,40 @@ export function computeWorkingAndLateMinutes(checkInVal, checkOutVal, settings =
   };
 }
 
-async function deriveAttendanceCode(token, salt = '') {
+async function deriveAttendanceCode(token: string, salt = ''): Promise<string> {
   const hash = await sha256Hex(`${token}:${salt}`);
   const num = parseInt(hash.slice(0, 8), 16) % 100000000;
   return String(num).padStart(8, '0');
 }
 
-function normalizeInvitationCode(value) {
+function normalizeInvitationCode(value: unknown): string {
   const code = typeof value === 'string' ? value.replace(/[\s-]/g, '').toUpperCase() : '';
   if (!/^[A-F0-9]{16}$/.test(code)) throw new Error('Enter the 16-character invitation code from your company.');
   return code;
 }
 
-function normalizeEmployeeName(value) {
+function normalizeEmployeeName(value: unknown): string {
   return typeof value === 'string'
     ? value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-US')
     : '';
 }
 
-function validDate(value) {
+function validDate(value: string | undefined): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(value || '') && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
 }
 
-function requireValidCompanyId(companyId) {
+function requireValidCompanyId(companyId: unknown): string {
   if (typeof companyId !== 'string' || !companyId.trim() || companyId.includes('/')) {
     throw new Error('Valid company ID is required.');
   }
   return companyId.trim();
 }
 
-async function requireCompanyRole(companyId, user, allowedRoles = ['owner', 'admin']) {
+async function requireCompanyRole(
+  companyId: unknown,
+  user: User | null,
+  allowedRoles: string[] = ['owner', 'admin']
+): Promise<{ companyId: string; compSnap: any; member: any; role: string }> {
   if (!user) throw new Error('Sign in first.');
   const cid = requireValidCompanyId(companyId);
   const [compSnap, memberSnap] = await Promise.all([
@@ -249,7 +269,7 @@ async function clockMemberAttendance({ companyId, employeeUid, action, method = 
       : `${employeeUid}_${date}_${todaySnap.size + 1}_${Date.now()}`;
     const targetRef = doc(db, `companies/${companyId}/attendance/${docId}`);
 
-    const payload = {
+    const payload: Record<string, any> = {
       companyId,
       employeeUid,
       attendanceDate: date,
@@ -276,7 +296,7 @@ async function clockMemberAttendance({ companyId, employeeUid, action, method = 
   const start = activeDoc.data().checkIn;
   const settings = companySnap.data()?.settings || {};
   const calc = computeWorkingAndLateMinutes(start, now, settings);
-  const updates = {
+  const updates: Record<string, any> = {
     checkOut: now,
     workingMinutes: calc.workingMinutes,
     earlyMinutes: calc.earlyMinutes,
@@ -297,7 +317,8 @@ async function clockMemberAttendance({ companyId, employeeUid, action, method = 
 }
 
 // --- Main Client Firestore Dispatcher ---
-export async function handleClientFirestoreCall(name, data = {}) {
+export async function handleClientFirestoreCall(name: string, data: Record<string, any> = {}): Promise<any> {
+  if (!auth || !db) throw new Error('Firebase is not initialized.');
   const user = auth.currentUser;
 
   switch (name) {
@@ -727,8 +748,8 @@ export async function handleClientFirestoreCall(name, data = {}) {
           : getDocs(query(collection(db, `companies/${companyId}/leaveRequests`), where('status', '==', 'pending')))
       ]);
 
-      const rawMembers = membersSnap.docs.map((x) => ({ uid: x.id, ...x.data() }));
-      const members = isKioskRole
+      const rawMembers: Array<Record<string, any>> = membersSnap.docs.map((x) => ({ uid: x.id, ...(x.data() as Record<string, any>) }));
+      const members: Array<Record<string, any>> = isKioskRole
         ? rawMembers.map((m) => ({
             uid: m.uid,
             name: m.name,
@@ -738,7 +759,7 @@ export async function handleClientFirestoreCall(name, data = {}) {
             employeeCode: m.employeeCode || ''
           }))
         : rawMembers;
-      const memberMap = Object.fromEntries(members.map((m) => [m.uid, m]));
+      const memberMap: Record<string, Record<string, any>> = Object.fromEntries(members.map((m) => [m.uid, m]));
       const settings = compSnap.data()?.settings || {};
 
       const today = attendanceSnap.docs.map((x) => {
@@ -806,12 +827,15 @@ export async function handleClientFirestoreCall(name, data = {}) {
         getDocs(query(collection(db, `companies/${companyId}/leaveRequests`), where('employeeUid', '==', user.uid), orderBy('createdAt', 'desc'), limit(100)))
       ]);
 
-      const attendance = historySnap.docs.map((x) => ({
-        id: x.id,
-        ...x.data(),
-        checkIn: x.data().checkIn?.toDate ? x.data().checkIn.toDate().toISOString() : (typeof x.data().checkIn === 'string' ? x.data().checkIn : null),
-        checkOut: x.data().checkOut?.toDate ? x.data().checkOut.toDate().toISOString() : (typeof x.data().checkOut === 'string' ? x.data().checkOut : null)
-      }));
+      const attendance: Array<Record<string, any>> = historySnap.docs.map((x) => {
+        const d = x.data() as Record<string, any>;
+        return {
+          id: x.id,
+          ...d,
+          checkIn: d.checkIn?.toDate ? d.checkIn.toDate().toISOString() : (typeof d.checkIn === 'string' ? d.checkIn : null),
+          checkOut: d.checkOut?.toDate ? d.checkOut.toDate().toISOString() : (typeof d.checkOut === 'string' ? d.checkOut : null)
+        };
+      });
 
       // Sort all attendance records newest first
       attendance.sort((a, b) => (b.attendanceDate || '').localeCompare(a.attendanceDate || '') || (b.checkIn || '').localeCompare(a.checkIn || ''));
@@ -849,7 +873,7 @@ export async function handleClientFirestoreCall(name, data = {}) {
           const calculations = calculateEmployeePayroll({
             salaryConfig: member.salaryConfig,
             attendance,
-            approvedLeaves: leavesSnap.docs.map((x) => x.data()).filter((l) => l.status === 'approved'),
+            approvedLeaves: leavesSnap.docs.map((x) => x.data() as any).filter((l) => l.status === 'approved'),
             adjustments: [],
             month,
             workingDays: settings.workingDays || [1, 2, 3, 4, 5, 6],
@@ -942,7 +966,7 @@ export async function handleClientFirestoreCall(name, data = {}) {
       const settings = compSnap.data()?.settings || {};
 
       let records = rowsSnap.docs.map((x) => {
-        const a = x.data();
+        const a = x.data() as Record<string, any>;
         let workingMinutes = Number(a.workingMinutes) || 0;
         let lateMinutes = Number(a.lateMinutes) || 0;
         let earlyMinutes = Number(a.earlyMinutes) || 0;
@@ -1321,8 +1345,8 @@ export async function handleClientFirestoreCall(name, data = {}) {
         const calculations = calculateEmployeePayroll({
           salaryConfig: member.salaryConfig,
           attendance: byEmployee(attSnap.docs, memberDoc.id),
-          approvedLeaves: leavesSnap.docs.filter((l) => l.data().employeeUid === memberDoc.id).map((l) => l.data()),
-          adjustments: adjSnap.docs.filter((a) => a.data().employeeUid === memberDoc.id).map((a) => a.data()),
+          approvedLeaves: leavesSnap.docs.filter((l) => l.data().employeeUid === memberDoc.id).map((l) => l.data() as any),
+          adjustments: adjSnap.docs.filter((a) => a.data().employeeUid === memberDoc.id).map((a) => a.data() as any),
           month,
           workingDays: settings.workingDays || [1, 2, 3, 4, 5, 6],
           standardMinutes: settings.standardMinutes || 480
@@ -1401,7 +1425,7 @@ export async function handleClientFirestoreCall(name, data = {}) {
       if (!snap.exists()) throw new Error('Payroll record not found.');
       if (snap.data().status === 'paid') throw new Error('Paid payroll records are locked and cannot be edited.');
 
-      const updates = {
+      const updates: Record<string, any> = {
         updatedAt: serverTimestamp(),
         lastEditedBy: user.uid,
         lastEditReason: typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 500) : 'Manual adjustment by admin'

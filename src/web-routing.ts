@@ -9,23 +9,31 @@ export const WEB_SECTIONS = [
   'Scan',
   'Settings',
   'Profile',
-];
+] as const;
 
-const SECTION_LOOKUP = new Map(
+export type WebSection = (typeof WEB_SECTIONS)[number];
+
+const SECTION_LOOKUP = new Map<string, WebSection>(
   WEB_SECTIONS.map((section) => [section.toLowerCase(), section])
 );
 
-const ROLE_ALLOWED_SECTIONS = {
+const ROLE_ALLOWED_SECTIONS: Record<'employee' | 'kiosk' | 'admin', Set<WebSection>> = {
   employee: new Set(['Dashboard', 'Leave', 'Scan', 'Attendance', 'Profile']),
   kiosk: new Set(['Overview', 'Profile']),
   admin: new Set(['Overview', 'Employees', 'Attendance', 'Leave', 'Payroll', 'Reports', 'Settings', 'Profile']),
 };
 
-/**
- * Enable path-based URL routing only on standard http(s) web browsers,
- * never inside native Tauri, Capacitor Android, or Electron shells.
- */
-export function isWebBrowserRoutingEnabled(win = typeof window !== 'undefined' ? window : undefined) {
+export interface WindowLike {
+  location?: { protocol?: string; hostname?: string; pathname?: string; search?: string; hash?: string };
+  navigator?: { userAgent?: string };
+  document?: { querySelector?: (sel: string) => Element | null; title?: string };
+  history?: { replaceState?: (data: unknown, unused: string, url?: string | URL | null) => void; pushState?: (data: unknown, unused: string, url?: string | URL | null) => void };
+  __TAURI__?: unknown;
+  __TAURI_INTERNALS__?: unknown;
+  Capacitor?: { isNativePlatform?: () => boolean };
+}
+
+export function isWebBrowserRoutingEnabled(win: WindowLike | undefined = typeof window !== 'undefined' ? window : undefined): boolean {
   if (!win || !win.location) return false;
   const protocol = String(win.location.protocol || '').toLowerCase();
   if (protocol !== 'http:' && protocol !== 'https:') return false;
@@ -36,17 +44,15 @@ export function isWebBrowserRoutingEnabled(win = typeof window !== 'undefined' ?
   return true;
 }
 
-export function normalizeSectionName(raw) {
+export function normalizeSectionName(raw: string | null | undefined): WebSection | null {
   const cleaned = String(raw || '').trim().replace(/^\/+|\/+$/g, '').toLowerCase();
   return SECTION_LOOKUP.get(cleaned) || null;
 }
 
-/**
- * Extract app basePath and optional trailing section from window.location.pathname.
- * Distinguishes the `/Dashboard/` web-app mount directory (`baseHref === './'`) from
- * the employee `/Dashboard/<Section>/` route (`baseHref === '../'`).
- */
-export function parseWebRoute(pathname, { baseHref = null } = {}) {
+export function parseWebRoute(
+  pathname: string | undefined,
+  { baseHref = null }: { baseHref?: string | null } = {}
+): { section: WebSection | null; basePath: string } {
   const rawSegments = String(pathname || '').split('/').filter(Boolean);
   if (rawSegments.length && rawSegments[rawSegments.length - 1].toLowerCase() === 'index.html') {
     rawSegments.pop();
@@ -81,7 +87,7 @@ export function parseWebRoute(pathname, { baseHref = null } = {}) {
   };
 }
 
-export function resolveSectionForRole(requestedSection, role) {
+export function resolveSectionForRole(requestedSection: string | null | undefined, role?: string | null): WebSection {
   const normalized = normalizeSectionName(requestedSection);
   if (role === 'employee') {
     if (normalized === 'Overview') return 'Dashboard';
@@ -97,7 +103,17 @@ export function resolveSectionForRole(requestedSection, role) {
   return 'Overview';
 }
 
-export function buildSectionUrl({ basePath = '', section, search = '', hash = '' }) {
+export function buildSectionUrl({
+  basePath = '',
+  section,
+  search = '',
+  hash = '',
+}: {
+  basePath?: string;
+  section?: string | null;
+  search?: string;
+  hash?: string;
+}): string {
   const cleanBase = String(basePath || '').replace(/\/+$/, '');
   const canonical = normalizeSectionName(section);
   if (!canonical) {
@@ -106,17 +122,17 @@ export function buildSectionUrl({ basePath = '', section, search = '', hash = ''
   return `${cleanBase}/${canonical}/${search || ''}${hash || ''}`;
 }
 
-let capturedInitialRoute = null;
+let capturedInitialRoute: { enabled: boolean; basePath: string; initialSection: WebSection | null } | null = null;
 
-export function initWebRouteCapture(win = typeof window !== 'undefined' ? window : undefined) {
+export function initWebRouteCapture(win: WindowLike | undefined = typeof window !== 'undefined' ? window : undefined) {
   if (capturedInitialRoute) return capturedInitialRoute;
   if (!isWebBrowserRoutingEnabled(win)) {
     capturedInitialRoute = { enabled: false, basePath: '', initialSection: null };
     return capturedInitialRoute;
   }
-  const baseEl = win.document?.querySelector?.('base');
+  const baseEl = win?.document?.querySelector?.('base');
   const baseHref = baseEl?.getAttribute?.('href') || null;
-  const parsed = parseWebRoute(win.location.pathname, { baseHref });
+  const parsed = parseWebRoute(win?.location?.pathname, { baseHref });
   capturedInitialRoute = {
     enabled: true,
     basePath: parsed.basePath,
@@ -125,25 +141,24 @@ export function initWebRouteCapture(win = typeof window !== 'undefined' ? window
   return capturedInitialRoute;
 }
 
-export function getWebBasePath(win = typeof window !== 'undefined' ? window : undefined) {
+export function getWebBasePath(win: WindowLike | undefined = typeof window !== 'undefined' ? window : undefined): string {
   const route = initWebRouteCapture(win);
   return route.basePath || '';
 }
 
 export function syncWebSectionUrl(
-  section,
-  { replace = false, search, hash } = {},
-  win = typeof window !== 'undefined' ? window : undefined
-) {
-  if (!isWebBrowserRoutingEnabled(win) || !win.history) return;
+  section: string,
+  { replace = false, search, hash }: { replace?: boolean; search?: string; hash?: string } = {},
+  win: WindowLike | undefined = typeof window !== 'undefined' ? window : undefined
+): void {
+  if (!isWebBrowserRoutingEnabled(win) || !win?.history || !win.location) return;
   const route = initWebRouteCapture(win);
   const canonical = normalizeSectionName(section);
   if (!canonical) return;
 
   const targetPath = buildSectionUrl({ basePath: route.basePath, section: canonical });
-  const currentPath = win.location.pathname.endsWith('/')
-    ? win.location.pathname
-    : `${win.location.pathname}/`;
+  const currentPathname = win.location.pathname || '/';
+  const currentPath = currentPathname.endsWith('/') ? currentPathname : `${currentPathname}/`;
   const targetUrl = buildSectionUrl({
     basePath: route.basePath,
     section: canonical,
@@ -156,8 +171,8 @@ export function syncWebSectionUrl(
   }
 
   if (replace) {
-    win.history.replaceState({ section: canonical }, '', targetUrl);
+    win.history.replaceState?.({ section: canonical }, '', targetUrl);
   } else if (currentPath !== targetPath) {
-    win.history.pushState({ section: canonical }, '', targetUrl);
+    win.history.pushState?.({ section: canonical }, '', targetUrl);
   }
 }

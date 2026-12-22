@@ -7,7 +7,7 @@ import {
   normalizeSectionName,
   parseWebRoute,
   resolveSectionForRole,
-} from './web-routing.js';
+} from './web-routing.ts';
 
 test('parseWebRoute extracts basePath and canonical section from subpath URLs', () => {
   assert.deepEqual(parseWebRoute('/timendex/Dashboard/attendance/', { baseHref: '../' }), {

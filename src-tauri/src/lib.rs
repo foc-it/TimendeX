@@ -115,8 +115,49 @@ fn save_download_file(data: Vec<u8>, filename: String) -> Result<String, String>
     Ok(target.to_string_lossy().to_string())
 }
 
+#[cfg(desktop)]
+fn cleanup_stale_temp_pdfs() {
+    std::thread::spawn(|| {
+        let now = std::time::SystemTime::now();
+        let max_age = std::time::Duration::from_secs(24 * 60 * 60);
+        if let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let is_timendex_pdf = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| {
+                        let lower = n.to_ascii_lowercase();
+                        lower.ends_with(".pdf") && lower.starts_with("timendex-")
+                    })
+                    .unwrap_or(false);
+                if !is_timendex_pdf {
+                    continue;
+                }
+                if let Ok(meta) = entry.metadata() {
+                    if let Ok(modified) = meta.modified() {
+                        if now.duration_since(modified).map(|d| d > max_age).unwrap_or(false) {
+                            let _ = std::fs::remove_file(path);
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "windows")]
+    {
+        if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
+            std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--renderer-process-limit=2");
+        }
+    }
+
+    #[cfg(desktop)]
+    cleanup_stale_temp_pdfs();
+
     let mut builder = tauri::Builder::default();
 
     #[cfg(desktop)]

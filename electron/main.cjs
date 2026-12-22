@@ -40,9 +40,14 @@ function startLocalServer() {
         return;
       }
       const ext = path.extname(filePath).toLowerCase();
+      const isHashedAsset = relative.startsWith('assets/') || relative.startsWith('assets\\');
       const headers = ext === '.html'
         ? getHtmlSecurityHeaders()
-        : { 'Content-Type': mime[ext] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' };
+        : {
+            'Content-Type': mime[ext] || 'application/octet-stream',
+            'X-Content-Type-Options': 'nosniff',
+            ...(isHashedAsset ? { 'Cache-Control': 'public, max-age=31536000, immutable' } : {})
+          };
       res.writeHead(200, headers).end(data);
     });
   });
@@ -57,7 +62,13 @@ async function createWindow() {
   const window = new BrowserWindow({
     width: 1440, height: 920, minWidth: 360, minHeight: 640,
     title: 'TimendeX', autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: true,
+      spellcheck: false,
+    },
   });
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://') || url.startsWith('http://') || url.startsWith('mailto:')) shell.openExternal(url);
@@ -66,6 +77,7 @@ async function createWindow() {
   await window.loadURL(`http://localhost:${port}/`);
 }
 
+app.commandLine.appendSwitch('renderer-process-limit', '2');
 app.whenReady().then(createWindow);
 app.on('window-all-closed', () => { server?.close(); if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

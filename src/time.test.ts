@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateLateMinutes, calculateOvertimeMinutes, calculateWorkingMinutes } from './time.js';
+import { calculateLateMinutes, calculateOvertimeMinutes, calculateWorkingMinutes } from './time.ts';
 
 test('late minutes respect grace period and never go below zero', () => {
   const start = Date.parse('2026-11-04T09:00:00+05:30');

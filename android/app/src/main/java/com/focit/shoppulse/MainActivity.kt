@@ -1,101 +1,110 @@
 package com.focit.shoppulse
 
-import android.content.ContentValues
-import android.content.Intent
-import android.net.Uri
-import android.os.Build
+import android.content.ComponentCallbacks2
 import android.os.Bundle
-import android.os.Environment
-import android.provider.MediaStore
-import android.util.Base64
-import android.webkit.JavascriptInterface
-import android.widget.Toast
-import androidx.core.content.FileProvider
+import android.view.WindowManager
+import android.webkit.WebView
+import androidx.activity.OnBackPressedCallback
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import com.getcapacitor.BridgeActivity
-import java.io.File
-import java.io.FileOutputStream
 
 class MainActivity : BridgeActivity() {
+    private lateinit var docIo: NativeDocumentIo
+    private lateinit var vault: NativeOfflineVault
+    private lateinit var networkMonitor: NativeNetworkMonitor
+    private var deviceProfile: DeviceRuntimeProfile? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
-        bridge?.webView?.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
+
+        WindowCompat.setDecorFitsSystemWindows(window, true)
+        @Suppress("DEPRECATION")
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) {
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+
+        docIo = NativeDocumentIo(this)
+        vault = NativeOfflineVault(this)
+        networkMonitor = NativeNetworkMonitor(this) { bridge?.webView }
+        deviceProfile = DeviceProfileClassifier.inspect(this)
+
+        bridge?.webView?.let { webView ->
+            deviceProfile?.let { profile ->
+                WebViewOptimizer.tune(webView, profile)
+            }
+            webView.addJavascriptInterface(
+                NativeBridge(
+                    activity = this,
+                    webViewProvider = { bridge?.webView },
+                    docIo = docIo,
+                    vault = vault,
+                    networkMonitor = networkMonitor
+                ),
+                "AndroidBridge"
+            )
+            // Keep safe area padding synced seamlessly without layout jumps.
+            ViewCompat.setOnApplyWindowInsetsListener(webView) { view, insets ->
+                val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+                view.setPadding(sysBars.left, 0, sysBars.right, 0)
+                insets
+            }
+        }
+
+        // Prune stale temporary exports asynchronously on cold boot.
+        Thread { NativeCacheManager.pruneStaleExports(this) }.start()
+
+        networkMonitor.register()
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val wv: WebView? = bridge?.webView
+                if (wv != null) {
+                    wv.evaluateJavascript(
+                        "if(typeof window.__timendexHandleBack==='function'){window.__timendexHandleBack();}else{window.history.back();}",
+                        null
+                    )
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
     }
 
-    inner class AndroidBridge {
-        private fun sanitizeFilename(raw: String, fallback: String): String {
-            val base = File(raw).name.trim()
-            val cleaned = base.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim('.', ' ')
-            return if (cleaned.isEmpty()) fallback else cleaned
-        }
+    override fun onPause() {
+        super.onPause()
+        // Release keep-screen-on automatically if backgrounded, and pause JS timers when off-screen.
+        NativeHapticsAndDisplay.setKeepScreenOn(this, false)
+        bridge?.webView?.onPause()
+    }
 
-        @JavascriptInterface
-        fun openPdf(base64Data: String, filename: String) {
-            try {
-                val safeName = sanitizeFilename(filename, "timendex-document.pdf").let {
-                    if (it.lowercase().endsWith(".pdf")) it else "$it.pdf"
-                }
-                val clean = if (base64Data.contains(",")) base64Data.substringAfter(",") else base64Data
-                val bytes = Base64.decode(clean, Base64.DEFAULT)
-                val file = File(cacheDir, safeName)
-                FileOutputStream(file).use { it.write(bytes) }
+    override fun onResume() {
+        super.onResume()
+        bridge?.webView?.onResume()
+    }
 
-                val uri: Uri = FileProvider.getUriForFile(
-                    this@MainActivity,
-                    "${packageName}.fileprovider",
-                    file
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // TRIM_MEMORY_RUNNING_LOW == 10
+        if (level >= 10) {
+            Thread { NativeCacheManager.pruneStaleExports(this, maxAgeMs = 15L * 60L * 1000L, maxFiles = 4) }.start()
+            bridge?.webView?.post {
+                bridge?.webView?.evaluateJavascript(
+                    "window.dispatchEvent(new CustomEvent('timendex:memory-pressure',{detail:{level:$level}}));",
+                    null
                 )
-
-                val intent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, "application/pdf")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                val chooser = Intent.createChooser(intent, "Open with PDF Viewer")
-                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                startActivity(chooser)
-            } catch (e: Exception) {
-                runOnUiThread {
-                    Toast.makeText(this@MainActivity, "Could not open PDF: ${e.message}", Toast.LENGTH_LONG).show()
-                }
             }
         }
+    }
 
-        @JavascriptInterface
-        fun saveFile(base64Data: String, filename: String, mimeType: String) {
-            try {
-                val safeName = sanitizeFilename(filename, "timendex-export")
-                val clean = if (base64Data.contains(",")) base64Data.substringAfter(",") else base64Data
-                val bytes = Base64.decode(clean, Base64.DEFAULT)
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val values = ContentValues().apply {
-                        put(MediaStore.Downloads.DISPLAY_NAME, safeName)
-                        put(MediaStore.Downloads.MIME_TYPE, mimeType)
-                        put(MediaStore.Downloads.IS_PENDING, 1)
-                    }
-                    val resolver = contentResolver
-                    val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                    if (uri != null) {
-                        resolver.openOutputStream(uri)?.use { it.write(bytes) }
-                        values.clear()
-                        values.put(MediaStore.Downloads.IS_PENDING, 0)
-                        resolver.update(uri, values, null, null)
-                    }
-                } else {
-                    val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                    if (!downloadsDir.exists()) downloadsDir.mkdirs()
-                    val file = File(downloadsDir, safeName)
-                    FileOutputStream(file).use { it.write(bytes) }
-                }
-
-                runOnUiThread {
-                    Toast.makeText(this@MainActivity, "Saved to Downloads: $safeName", Toast.LENGTH_LONG).show()
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    Toast.makeText(this@MainActivity, "Download failed: ${e.message}", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
+    override fun onDestroy() {
+        networkMonitor.unregister()
+        docIo.shutdown()
+        vault.close()
+        super.onDestroy()
     }
 }

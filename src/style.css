@@ -2384,4 +2384,44 @@ button:active,
   }
 }
 
+/* Low-spec rendering & virtualized off-screen list containment (preserves 100% of UI & animations) */
+.metric-card,
+.section-card,
+.setting-card,
+.report-card,
+.profile-card {
+  contain: layout style;
+}
+
+tbody tr,
+.payslip-row,
+.employee-leave-list > * {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 54px;
+}
+
+html[data-perf="low"] .modal-backdrop,
+html[data-perf="low"] .topbar,
+html[data-perf="low"] .sidebar,
+html[data-perf="low"] .bencho-cmd-backdrop,
+html[data-perf="low"] .sidebar-backdrop {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-perf="low"] .topbar {
+  background: var(--bg) !important;
+}
+
+html[data-perf="low"][data-theme="dark"] .topbar {
+  background: var(--nav) !important;
+}
+
+html[data-perf="low"] .modal-backdrop {
+  background: rgba(15, 29, 27, 0.78) !important;
+}
+
+html[data-perf="low"] .brand-mark {
+  filter: none;
+}
 

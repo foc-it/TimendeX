@@ -59,7 +59,7 @@ async function show10MinAttendanceCodeModal() {
       if (qrTarget) {
         const canvas = document.createElement('canvas');
         const qrDataUrl = `https://timendex.web.app/attendance?company=${encodeURIComponent(state.company.id)}&token=${encodeURIComponent(res.token)}`;
-        await QRCode.toCanvas(canvas, qrDataUrl, {
+        await renderQrToCanvas(canvas, qrDataUrl, {
           width: 190,
           margin: 1,
           color: { dark: '#122b2a', light: '#ffffff' }
@@ -106,16 +106,29 @@ async function show10MinAttendanceCodeModal() {
 }
 
 
-import QRCode from 'qrcode';
-import { BarcodeScanner, BarcodeFormat } from '@capacitor-mlkit/barcode-scanning';
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, updateProfile, sendEmailVerification, updatePassword, reauthenticateWithCredential, EmailAuthProvider, deleteUser } from 'firebase/auth';
 import { collection, doc, getDoc, getDocs, query, where, writeBatch, serverTimestamp, setDoc, deleteDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import { auth, db, functions, isEmulator } from './firebase.js';
-import { isStrongPassword, isInvitationCodeInputValid } from './auth-validation.js';
-import { handleClientFirestoreCall } from './client-service.js';
+import { auth, db, functions, isEmulator } from './firebase.ts';
+import { isStrongPassword, isInvitationCodeInputValid } from './auth-validation.ts';
+import { handleClientFirestoreCall } from './client-service.ts';
+import { clearAllRuntimeCaches, debounce, getDprCap } from './perf.ts';
+import {
+  setKioskKeepScreenOn,
+  triggerNativeHaptic,
+  tryNativePayslipPdf,
+  tryNativeReportPdf,
+  vaultClearNamespace,
+} from './native-bridge.ts';
+import {
+  loadExcelJs,
+  loadHtml5Qrcode,
+  loadJsPdf,
+  loadNativeBarcodeScanner,
+  renderQrToCanvas,
+} from './export-lazy.ts';
 import {
   getWebBasePath,
   initWebRouteCapture,
@@ -236,6 +249,9 @@ function clearSensitiveLocalCache(uid = null, { clearAllUserData = false } = {})
 async function doSignOut() {
   const signedOutUid = state.user?.uid || auth?.currentUser?.uid || null;
   clearWidgetIntervals();
+  setKioskKeepScreenOn(false);
+  clearAllRuntimeCaches();
+  vaultClearNamespace(signedOutUid || '*');
   closeModal();
   clearSensitiveLocalCache(signedOutUid, { clearAllUserData: false });
   state = { company: null, companies: [], member: null, employees: [], attendance: [], page: 'Overview', user: null };
@@ -308,6 +324,7 @@ export function handleAppBackButton() {
 }
 
 function setupBackButtonHandler() {
+  window.__timendexHandleBack = handleAppBackButton;
   if (backButtonInitialized) return;
   backButtonInitialized = true;
 
@@ -534,15 +551,22 @@ export function playBenchoSound(type = 'tap') {
   } catch (_) {}
 }
 
-// Global tactile click feedback
+// Global tactile click feedback & background audio suspend
 if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && benchoAudioCtx && benchoAudioCtx.state === 'running') {
+      benchoAudioCtx.suspend().catch(() => {});
+    }
+  });
   document.addEventListener('click', (e) => {
     const btn = e.target.closest('button, .nav-item, .tab-btn, .quick-grid button, [data-page], [data-emp-page], [data-nav], [data-emp-nav]');
     if (btn) {
       if (btn.classList.contains('nav-item') || btn.classList.contains('tab-btn') || btn.hasAttribute('data-page') || btn.hasAttribute('data-emp-page') || btn.hasAttribute('data-nav') || btn.hasAttribute('data-emp-nav')) {
         playBenchoSound('switch');
+        triggerNativeHaptic('switch');
       } else {
         playBenchoSound('tap');
+        triggerNativeHaptic('tap');
       }
     }
   }, { passive: true });
@@ -579,14 +603,23 @@ export function initBenchoAsciiWake(container) {
     pull: 0.7
   };
 
+  let currentDpr = 1;
+  let canvasWidth = 0;
+  let canvasHeight = 0;
+  let isInViewport = true;
+  let isPageVisible = typeof document !== 'undefined' ? !document.hidden : true;
+  const targetFrameMs = window.__timendexPerfTier === 'low' ? 32 : 0;
+
   function resize() {
     const rect = container.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
+    currentDpr = getDprCap();
+    canvasWidth = rect.width;
+    canvasHeight = rect.height;
+    canvas.width = Math.max(1, Math.round(rect.width * currentDpr));
+    canvas.height = Math.max(1, Math.round(rect.height * currentDpr));
     canvas.style.width = `${rect.width}px`;
     canvas.style.height = `${rect.height}px`;
-    ctx.scale(dpr, dpr);
+    ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
 
     cols = Math.ceil(rect.width / CELL_SIZE);
     rows = Math.ceil(rect.height / CELL_SIZE);
@@ -596,6 +629,24 @@ export function initBenchoAsciiWake(container) {
   resize();
   const ro = new ResizeObserver(() => resize());
   ro.observe(container);
+  const io = typeof IntersectionObserver !== 'undefined'
+    ? new IntersectionObserver((entries) => {
+        isInViewport = Boolean(entries[0]?.isIntersecting);
+        if (isInViewport && isPageVisible && animId == null) {
+          lastTime = performance.now();
+          animId = requestAnimationFrame(render);
+        }
+      }, { threshold: 0.01 })
+    : null;
+  io?.observe(container);
+  const onVisChange = () => {
+    isPageVisible = !document.hidden;
+    if (isInViewport && isPageVisible && animId == null) {
+      lastTime = performance.now();
+      animId = requestAnimationFrame(render);
+    }
+  };
+  document.addEventListener('visibilitychange', onVisChange);
 
   function getLocalPos(e) {
     const rect = container.getBoundingClientRect();
@@ -650,12 +701,21 @@ export function initBenchoAsciiWake(container) {
   let idleTime = 0;
 
   function render(now) {
-    const dt = Math.min((now - lastTime) / 1000, 0.1);
+    if (!isInViewport || !isPageVisible) {
+      animId = null;
+      return;
+    }
+    const elapsedMs = now - lastTime;
+    if (targetFrameMs > 0 && elapsedMs < targetFrameMs) {
+      animId = requestAnimationFrame(render);
+      return;
+    }
+    const dt = Math.min(elapsedMs / 1000, 0.1);
     lastTime = now;
     idleTime += dt;
 
-    const width = canvas.width / (Math.min(window.devicePixelRatio || 1, 2));
-    const height = canvas.height / (Math.min(window.devicePixelRatio || 1, 2));
+    const width = canvasWidth || (canvas.width / currentDpr);
+    const height = canvasHeight || (canvas.height / currentDpr);
 
     ctx.clearRect(0, 0, width, height);
 
@@ -700,6 +760,9 @@ export function initBenchoAsciiWake(container) {
 
     const isDark = document.documentElement.getAttribute('data-theme') !== 'light';
 
+    // Batch all idle dots into a single canvas path+fill per frame for ~10x faster rendering
+    ctx.beginPath();
+    const idleIndices = [];
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < cols; col++) {
         const idx = row * cols + col;
@@ -709,22 +772,29 @@ export function initBenchoAsciiWake(container) {
         const y = row * CELL_SIZE + CELL_SIZE / 2;
 
         if (h < 0.04) {
-          ctx.beginPath();
+          ctx.moveTo(x + 1.2, y);
           ctx.arc(x, y, 1.2, 0, Math.PI * 2);
-          ctx.fillStyle = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(8, 126, 112, 0.12)';
-          ctx.fill();
         } else {
-          const rampIdx = Math.min(RAMP.length - 1, Math.floor(h * RAMP.length));
-          const glyph = RAMP[rampIdx];
-          const alpha = Math.min(1.0, 0.2 + h * 0.8);
-          if (h > 0.45) {
-            ctx.fillStyle = isDark ? `rgba(52, 211, 153, ${alpha})` : `rgba(8, 126, 112, ${alpha})`;
-          } else {
-            ctx.fillStyle = isDark ? `rgba(203, 213, 225, ${alpha})` : `rgba(30, 41, 59, ${alpha})`;
-          }
-          ctx.fillText(glyph, x, y);
+          idleIndices.push(idx, row, col, h);
         }
       }
+    }
+    ctx.fillStyle = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(8, 126, 112, 0.12)';
+    ctx.fill();
+
+    for (let i = 0; i < idleIndices.length; i += 4) {
+      const h = idleIndices[i + 3];
+      const x = idleIndices[i + 2] * CELL_SIZE + CELL_SIZE / 2;
+      const y = idleIndices[i + 1] * CELL_SIZE + CELL_SIZE / 2;
+      const rampIdx = Math.min(RAMP.length - 1, Math.floor(h * RAMP.length));
+      const glyph = RAMP[rampIdx];
+      const alpha = Math.min(1.0, 0.2 + h * 0.8);
+      if (h > 0.45) {
+        ctx.fillStyle = isDark ? `rgba(52, 211, 153, ${alpha})` : `rgba(8, 126, 112, ${alpha})`;
+      } else {
+        ctx.fillStyle = isDark ? `rgba(203, 213, 225, ${alpha})` : `rgba(30, 41, 59, ${alpha})`;
+      }
+      ctx.fillText(glyph, x, y);
     }
 
     animId = requestAnimationFrame(render);
@@ -737,8 +807,10 @@ export function initBenchoAsciiWake(container) {
   animId = requestAnimationFrame(render);
 
   return () => {
-    cancelAnimationFrame(animId);
+    if (animId != null) cancelAnimationFrame(animId);
     ro.disconnect();
+    io?.disconnect();
+    document.removeEventListener('visibilitychange', onVisChange);
     container.removeEventListener('pointermove', onPointerMove);
     container.removeEventListener('pointerdown', onPointerDown);
     container.removeEventListener('pointerleave', onPointerLeave);
@@ -2711,6 +2783,7 @@ let kioskStatusFilter = 'all';
 
 async function coordinatorHome(el) {
   clearWidgetIntervals();
+  setKioskKeepScreenOn(true);
   state.page = 'Overview';
   const crumbEl = document.querySelector('#crumb');
   if (crumbEl) crumbEl.textContent = 'Attendance Kiosk';
@@ -3041,6 +3114,7 @@ async function renderPage(user = state.user) {
 
 export async function employeeDashboardPage(el) {
   clearWidgetIntervals();
+  setKioskKeepScreenOn(false);
   state.page = 'Dashboard';
   renderEmployeeBottomNav();
 
@@ -3844,7 +3918,7 @@ async function scanAttendance(forcedAction) {
     if (Capacitor.isNativePlatform()) {
       let nativeSuccess = false;
       try {
-        const { BarcodeScanner, BarcodeFormat } = await import('@capacitor-mlkit/barcode-scanning');
+        const { BarcodeScanner, BarcodeFormat } = await loadNativeBarcodeScanner();
         const status = await BarcodeScanner.checkPermissions();
         if (status.camera !== 'granted') {
           const req = await BarcodeScanner.requestPermissions();
@@ -3903,7 +3977,7 @@ async function scanAttendance(forcedAction) {
       }
     };
 
-    const { Html5Qrcode } = await import('html5-qrcode');
+    const { Html5Qrcode } = await loadHtml5Qrcode();
     const scanner = new Html5Qrcode('qr-reader');
     window.activeQrScanner = scanner;
 
@@ -4087,6 +4161,7 @@ function leaveRequestModal() {
 
 async function dashboard(el) {
   clearWidgetIntervals();
+  setKioskKeepScreenOn(false);
   const layout = loadDashboardLayout('admin');
   const pcActive = isPcPlatform();
   const isEditing = pcActive && pcCustomizeState.active && pcCustomizeState.roleGroup === 'admin';
@@ -4380,13 +4455,15 @@ async function employeesPage(el) {
     const res = await call('getEmployees', { companyId: state.company.id });
     state.employees = res.employees || [];
     drawEmployees(el);
-    el.querySelector('#employee-search').oninput = () => drawEmployees(el);
+    const debouncedDraw = debounce(() => drawEmployees(el), 90);
+    el.querySelector('#employee-search').oninput = debouncedDraw;
   } catch (e) {
     try {
       const snap = await getDocs(query(collection(db, 'companies', state.company.id, 'members')));
       state.employees = snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
       drawEmployees(el);
-      el.querySelector('#employee-search').oninput = () => drawEmployees(el);
+      const debouncedDraw = debounce(() => drawEmployees(el), 90);
+      el.querySelector('#employee-search').oninput = debouncedDraw;
     } catch (err2) {
       el.querySelector('#employee-list').innerHTML = `<div class="inline-error">${esc(friendlyError(e))}</div>`;
     }
@@ -4775,7 +4852,8 @@ async function renderAttendanceEmployeesSubtab(container, parentEl) {
     const res = await call('getEmployees', { companyId: state.company.id });
     state.employees = res.employees || [];
     drawEmployees(container);
-    container.querySelector('#employee-search').oninput = () => drawEmployees(container);
+    const debouncedDraw = debounce(() => drawEmployees(container), 90);
+    container.querySelector('#employee-search').oninput = debouncedDraw;
   } catch (e) {
     container.querySelector('#employee-list').innerHTML = `<div class="inline-error">${esc(friendlyError(e))}</div>`;
   }
@@ -5497,7 +5575,7 @@ function formatCellTime(t) {
 }
 
 async function buildPayslipPdf(p) {
-  const { jsPDF } = await import('jspdf');
+  const { jsPDF } = await loadJsPdf();
   const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const companyName = state.company?.name || 'Company';
   const tableMarginLeft = 16;
@@ -5642,10 +5720,38 @@ async function buildPayslipPdf(p) {
   return pdf;
 }
 
+function buildNativePayslipPayload(p) {
+  return {
+    companyName: state.company?.name || 'Company',
+    employeeName: p.employeeName || state.member?.name || state.member?.email || 'Team member',
+    month: String(p.month || ''),
+    salaryType: String(p.salaryType || 'monthly'),
+    status: String(p.status || 'approved'),
+    generatedAt: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
+    calculationPolicyVersion: String(p.calculationPolicyVersion || '2026-1'),
+    presentUnits: Number(p.presentUnits) || 0,
+    paidLeaveDays: Number(p.paidLeaveDays) || 0,
+    unpaidLeaveDays: Number(p.unpaidLeaveDays) || 0,
+    baseMinutes: Number(getBaseMinutes(p)) || 0,
+    overtimeMinutes: Number(p.overtimeMinutes) || 0,
+    baseEarningsPaise: Number(p.baseEarningsPaise) || 0,
+    overtimeEarningsPaise: Number(p.overtimeEarningsPaise) || 0,
+    bonusPaise: Number(p.bonusPaise) || 0,
+    deductionsPaise: Number(p.deductionsPaise) || 0,
+    advancesPaise: Number(p.advancesPaise) || 0,
+    netPayPaise: Number(p.netPayPaise) || 0,
+  };
+}
+
 async function openPayslip(p) {
   try {
+    const filename = `TimendeX-payslip-${p.month}.pdf`;
+    if (tryNativePayslipPdf(buildNativePayslipPayload(p), 'open', filename)) {
+      showToast('Opening in default PDF viewer…');
+      return;
+    }
     const pdf = await buildPayslipPdf(p);
-    await openPdfDocument(pdf, `TimendeX-payslip-${p.month}.pdf`);
+    await openPdfDocument(pdf, filename);
   } catch (e) {
     showToast(friendlyError(e), true);
   }
@@ -5653,11 +5759,16 @@ async function openPayslip(p) {
 
 async function downloadPayslip(p) {
   try {
+    const filename = `TimendeX-payslip-${p.month}.pdf`;
+    if (tryNativePayslipPdf(buildNativePayslipPayload(p), 'download', filename)) {
+      showToast('Saving payslip PDF to Downloads…');
+      return;
+    }
     const pdf = await buildPayslipPdf(p);
     await downloadFileDocument({
       dataBuffer: pdf.output('arraybuffer'),
       base64Data: pdf.output('datauristring'),
-      filename: `TimendeX-payslip-${p.month}.pdf`,
+      filename,
       mimeType: 'application/pdf'
     });
   } catch (e) {
@@ -5781,7 +5892,7 @@ async function reportData(kind, month) {
 async function buildPdfReport(kind, month) {
   const data = await reportData(kind, month);
   const rows = data.rows || [];
-  const { jsPDF } = await import('jspdf');
+  const { jsPDF } = await loadJsPdf();
   const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const companyName = state.company?.name || 'Company';
 
@@ -6099,10 +6210,78 @@ async function buildPdfReport(kind, month) {
   return pdf;
 }
 
+async function buildNativeReportPayload(kind, month) {
+  const data = await reportData(kind, month);
+  const rows = data.rows || [];
+  const companyName = state.company?.name || 'Company';
+  const generatedAt = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+  if (kind === 'attendance') {
+    return {
+      companyName,
+      title: 'Attendance Report',
+      month,
+      generatedAt,
+      headers: ['TEAM MEMBER', 'DATE', 'CHECK IN', 'CHECK OUT', 'WORKED', 'LATE', 'OVERTIME', 'STATUS'],
+      rows: rows.map((row) => [
+        String(row.employeeName || '-'),
+        String(row.attendanceDate || '-'),
+        formatCellTime(row.checkIn),
+        formatCellTime(row.checkOut),
+        row.workingMinutes ? `${Math.floor(row.workingMinutes / 60)}h ${row.workingMinutes % 60}m` : '-',
+        Number(row.lateMinutes) > 0 ? `${row.lateMinutes}m` : 'On time',
+        Number(row.overtimeMinutes) > 0 ? `${Math.floor(row.overtimeMinutes / 60)}h ${row.overtimeMinutes % 60}m` : '-',
+        String(row.status || 'PRESENT').toUpperCase(),
+      ]),
+    };
+  }
+  if (kind === 'payroll') {
+    return {
+      companyName,
+      title: 'Payroll Report',
+      month,
+      generatedAt,
+      headers: ['EMPLOYEE', 'TYPE', 'BASE PAY', 'OT PAY', 'BONUS', 'DEDUCT', 'NET PAY', 'STATUS'],
+      rows: rows.map((r) => [
+        String(r.employeeName || '-'),
+        String(r.salaryType || 'monthly').toUpperCase(),
+        formatPdfMoney(r.baseEarningsPaise),
+        formatPdfMoney(r.overtimeEarningsPaise),
+        formatPdfMoney(r.bonusPaise),
+        formatPdfMoney((Number(r.deductionsPaise) || 0) + (Number(r.advancesPaise) || 0)),
+        formatPdfMoney(r.netPayPaise),
+        String(r.status || 'review').toUpperCase(),
+      ]),
+    };
+  }
+  return {
+    companyName,
+    title: 'Leave Report',
+    month,
+    generatedAt,
+    headers: ['EMPLOYEE', 'LEAVE TYPE', 'START DATE', 'END DATE', 'STATUS', 'REASON'],
+    rows: rows.map((r) => [
+      String(r.employeeName || '-'),
+      String(r.type || 'Leave').toUpperCase(),
+      String(r.startDate || '-'),
+      String(r.endDate || '-'),
+      String(r.status === 'rejected' ? 'Declined' : (r.status || 'pending')).toUpperCase(),
+      String(r.reason || '-'),
+    ]),
+  };
+}
+
 async function openPdfReport(kind, month) {
   try {
+    const filename = `TimendeX-${kind}-${month}.pdf`;
+    if (window.AndroidBridge?.generateReportPdf) {
+      const payload = await buildNativeReportPayload(kind, month);
+      if (tryNativeReportPdf(payload, 'open', filename)) {
+        showToast('Opening report in PDF viewer…');
+        return;
+      }
+    }
     const pdf = await buildPdfReport(kind, month);
-    await openPdfDocument(pdf, `TimendeX-${kind}-${month}.pdf`);
+    await openPdfDocument(pdf, filename);
   } catch (e) {
     showToast(friendlyError(e), true);
   }
@@ -6110,11 +6289,19 @@ async function openPdfReport(kind, month) {
 
 async function exportPdfReport(kind, month) {
   try {
+    const filename = `TimendeX-${kind}-${month}.pdf`;
+    if (window.AndroidBridge?.generateReportPdf) {
+      const payload = await buildNativeReportPayload(kind, month);
+      if (tryNativeReportPdf(payload, 'download', filename)) {
+        showToast('Saving report PDF to Downloads…');
+        return;
+      }
+    }
     const pdf = await buildPdfReport(kind, month);
     await downloadFileDocument({
       dataBuffer: pdf.output('arraybuffer'),
       base64Data: pdf.output('datauristring'),
-      filename: `TimendeX-${kind}-${month}.pdf`,
+      filename,
       mimeType: 'application/pdf'
     });
   } catch (e) {
@@ -6125,7 +6312,7 @@ async function exportPdfReport(kind, month) {
 async function exportReport(kind, month) {
   try {
     const data = await reportData(kind, month);
-    const { default: ExcelJS } = await import('exceljs');
+    const { default: ExcelJS } = await loadExcelJs();
     const wb = new ExcelJS.Workbook();
     wb.creator = 'TimendeX';
     wb.created = new Date();
@@ -6944,7 +7131,7 @@ async function showQr() {
 
       const canvas = document.createElement('canvas');
       const qrDataUrl = `https://timendex.web.app/attendance?company=${encodeURIComponent(state.company.id)}&token=${encodeURIComponent(res.token)}`;
-      await QRCode.toCanvas(canvas, qrDataUrl, {
+      await renderQrToCanvas(canvas, qrDataUrl, {
         width: 230,
         margin: 1,
         color: { dark: '#122b2a', light: '#ffffff' },

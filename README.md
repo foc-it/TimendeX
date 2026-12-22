@@ -49,15 +49,15 @@
 
 ## Programming Language Distribution
 
-Measured across tracked source, styling, markup, native host, and configuration files (`1,072,426` bytes total; excluding `node_modules/`, build outputs, lockfiles, and binary assets):
+Measured across tracked source, styling, markup, native host, and configuration files (`1,057,284` bytes total; excluding `node_modules/`, build outputs, generated schemas, lockfiles, and binary assets):
 
 | Language | Bytes | Share | Primary Modules |
 |---|---:|---:|---|
-| **JavaScript** | 576,742 B | 53.78% | Core Application (`src/`), Cloud Functions (`functions/`), Pages Builder (`scripts/`), Electron host (`electron/`) |
-| **TypeScript** | 214,701 B | 20.02% | Official Showcase & Downloads React website (`site/src/`) |
-| **Other** (Rust, JSON, XML, MD, YAML, Rules, Gradle) | 185,655 B | 17.31% | Tauri 2 Rust host (`src-tauri/src/`), manifests, CI workflows, Firestore rules, documentation |
-| **CSS** | 88,477 B | 8.25% | Core app styling (`src/style.css`), showcase animations & theme styles (`site/src/`) |
-| **Kotlin** | 4,408 B | 0.41% | Android Capacitor `MainActivity.kt` (`android/app/src/main/java/`) |
+| **JavaScript** | 489,676 B | 46.31% | UI Views (`src/ui.js`), Cloud Functions (`functions/`), Pages Builder (`scripts/`), Electron host (`electron/`) |
+| **TypeScript** | 327,325 B | 30.96% | Core Service, Payroll, Perf & Native Bridge (`src/*.ts`), Showcase React portal (`site/src/`) |
+| **Other** (Rust, JSON, XML, MD, YAML, Rules, Gradle) | 95,806 B | 9.06% | Tauri 2 Rust host (`src-tauri/src/`), manifests, CI workflows, Firestore rules, documentation |
+| **CSS** | 89,380 B | 8.45% | Core app styling (`src/style.css`, low-spec perf tier), showcase animations (`site/src/`) |
+| **Kotlin** | 52,654 B | 4.98% | Android Capacitor native performance layer, PDF engine, offline SQLite vault & unit tests (`android/app/src/`) |
 | **HTML** | 2,443 B | 0.23% | App entry (`index.html`), Showcase entry (`site/index.html`) |
 | **Swift** | 0 B | 0.00% | Reserved for future iOS Capacitor target (not currently configured) |
 
@@ -85,13 +85,17 @@ timendex/
 │   ├── public/assets/              # Borderless title-bar/navbar PNG (logo.png) and showcase icons
 │   └── src/                        # Components, interactive Kiosk board, pages (/, /#/downloads, /#/projects)
 ├── src/                            # Native-bundled TimendeX application modules & unit tests
-│   ├── main.js                     # App boot, validated theme load & Firebase auth observer
-│   ├── web-routing.js              # URL/role routing helpers (inactive inside Tauri/Android/Electron shells)
-│   ├── ui.js                       # Admin, Employee & QR Kiosk views, PC widget layout engine, exports
-│   ├── client-service.js           # Role-verified Firestore service layer & client callables
-│   ├── firebase.js                 # Firebase Web/App Check client initialization
-│   ├── payroll.js                  # Salary calculation engine & tests
-│   └── time.js                     # Asia/Kolkata attendance date/duration math & tests
+│   ├── main.ts                     # App boot, perf-tier setup, validated theme load & Firebase auth
+│   ├── perf.ts                     # Low-spec hardware profiler, DPR cap, TTL LRU cache & debouncer
+│   ├── native-bridge.ts            # Typed Kotlin AndroidBridge & native PDF/vault/haptics adapter
+│   ├── export-lazy.ts              # Strictly lazy-loaded QR, Scanner, jsPDF & ExcelJS chunks
+│   ├── types.ts                    # Shared TypeScript domain, payroll, & native bridge contracts
+│   ├── web-routing.ts              # URL/role routing helpers (inactive inside Tauri/Android/Electron shells)
+│   ├── ui.js                       # Admin, Employee & QR Kiosk views, PC widget layout engine
+│   ├── client-service.ts           # Role-verified Firestore service layer & client callables
+│   ├── firebase.ts                 # Firebase Web/App Check client initialization
+│   ├── payroll.ts                  # Salary calculation engine & tests
+│   └── time.ts                     # Asia/Kolkata attendance date/duration math & tests
 ├── src-tauri/                      # Tauri 2 native Rust desktop wrapper (path-sanitized file IPC, strict CSP)
 ├── .env.example                    # Template for VITE_FIREBASE_* environment variables
 ├── .firebaserc                     # Default Firebase project alias (timendex)
