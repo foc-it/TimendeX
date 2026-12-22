@@ -1,0 +1,248 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userEmail() {
+      return signedIn() && request.auth.token.email != null
+        ? request.auth.token.email.lower()
+        : '';
+    }
+
+    function userEmailEncoded() {
+      return userEmail().replace('@', '%40').replace('\\+', '%2B');
+    }
+
+    function companyExists(companyId) {
+      return exists(/databases/$(database)/documents/companies/$(companyId));
+    }
+
+    function companyDoc(companyId) {
+      return get(/databases/$(database)/documents/companies/$(companyId));
+    }
+
+    function companyDocAfter(companyId) {
+      return getAfter(/databases/$(database)/documents/companies/$(companyId));
+    }
+
+    function isCompanyOwner(companyId) {
+      return signedIn() && (
+        (companyExists(companyId) && companyDoc(companyId).data.ownerUid == request.auth.uid) ||
+        (existsAfter(/databases/$(database)/documents/companies/$(companyId)) && companyDocAfter(companyId).data.ownerUid == request.auth.uid)
+      );
+    }
+
+    function memberExists(companyId) {
+      return signedIn() && exists(/databases/$(database)/documents/companies/$(companyId)/members/$(request.auth.uid));
+    }
+
+    function memberDoc(companyId) {
+      return get(/databases/$(database)/documents/companies/$(companyId)/members/$(request.auth.uid));
+    }
+
+    function activeMember(companyId) {
+      return memberExists(companyId) && memberDoc(companyId).data.status == 'active';
+    }
+
+    function admin(companyId) {
+      return isCompanyOwner(companyId) || (
+        activeMember(companyId) && memberDoc(companyId).data.role in ['owner', 'admin']
+      );
+    }
+
+    function kioskOrAdmin(companyId) {
+      return admin(companyId) || (
+        activeMember(companyId) && memberDoc(companyId).data.role in ['coordinator', 'operator']
+      );
+    }
+
+    function inviteDoc(companyId) {
+      return get(/databases/$(database)/documents/companies/$(companyId)/invitations/$(userEmailEncoded()));
+    }
+
+    function hasValidPendingInvite(companyId) {
+      return signedIn()
+        && userEmail() != ''
+        && exists(/databases/$(database)/documents/companies/$(companyId)/invitations/$(userEmailEncoded()))
+        && inviteDoc(companyId).data.status == 'pending'
+        && inviteDoc(companyId).data.email.lower() == userEmail();
+    }
+
+    // Lookup by SHA-256 code hash only; never allow unauthenticated listing/enumeration.
+    match /invitationCodes/{codeHash} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.companyId is string
+        && admin(request.resource.data.companyId);
+      allow update: if false;
+      allow delete: if signedIn() && (
+        admin(resource.data.companyId) ||
+        (userEmail() != '' && resource.data.email == userEmail())
+      );
+    }
+
+    match /companies/{companyId} {
+      allow get: if signedIn() && (
+        resource.data.memberUids.hasAny([request.auth.uid]) ||
+        resource.data.ownerUid == request.auth.uid ||
+        activeMember(companyId)
+      );
+      allow list: if signedIn() && (
+        resource.data.memberUids.hasAny([request.auth.uid]) ||
+        resource.data.ownerUid == request.auth.uid
+      );
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.memberUids is list
+        && request.resource.data.memberUids == [request.auth.uid];
+      allow update: if admin(companyId) || (
+        signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids'])
+        && (
+          // Self removal on account deletion
+          request.resource.data.memberUids == resource.data.memberUids.removeAll([request.auth.uid]) ||
+          // Adding self when holding a verified pending invitation for this company & email
+          (
+            hasValidPendingInvite(companyId)
+            && !resource.data.memberUids.hasAny([request.auth.uid])
+            && request.resource.data.memberUids.hasAll(resource.data.memberUids)
+            && request.resource.data.memberUids.hasAny([request.auth.uid])
+            && request.resource.data.memberUids.size() == resource.data.memberUids.size() + 1
+          )
+        )
+      );
+      allow delete: if isCompanyOwner(companyId) || admin(companyId);
+
+      match /members/{uid} {
+        allow read: if signedIn() && (request.auth.uid == uid || kioskOrAdmin(companyId));
+        allow create: if admin(companyId) || (
+          signedIn()
+          && request.auth.uid == uid
+          && (
+            (isCompanyOwner(companyId) && request.resource.data.role == 'owner' && request.resource.data.status == 'active') ||
+            (
+              hasValidPendingInvite(companyId)
+              && request.resource.data.uid == request.auth.uid
+              && request.resource.data.email.lower() == userEmail()
+              && request.resource.data.role == inviteDoc(companyId).data.role
+              && request.resource.data.role in ['admin', 'coordinator', 'operator', 'employee']
+              && request.resource.data.status == 'active'
+            )
+          )
+        );
+        allow update: if admin(companyId) || (
+          signedIn()
+          && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'updatedAt', 'pcDashboardLayouts'])
+        );
+        allow delete: if admin(companyId) || (signedIn() && request.auth.uid == uid);
+      }
+
+      match /membersByEmail/{emailKey} {
+        allow read: if admin(companyId) || (signedIn() && emailKey == userEmailEncoded());
+        allow create: if admin(companyId) || (
+          signedIn()
+          && hasValidPendingInvite(companyId)
+          && emailKey == userEmailEncoded()
+          && request.resource.data.uid == request.auth.uid
+        );
+        allow update: if admin(companyId);
+        allow delete: if admin(companyId) || (signedIn() && emailKey == userEmailEncoded());
+      }
+
+      match /invitations/{emailKey} {
+        allow read: if admin(companyId) || (signedIn() && emailKey == userEmailEncoded());
+        allow create, delete: if admin(companyId);
+        allow update: if admin(companyId) || (
+          signedIn()
+          && emailKey == userEmailEncoded()
+          && resource.data.status == 'pending'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedAt'])
+          && request.resource.data.status == 'accepted'
+        );
+      }
+
+      match /employeeCodes/{code} {
+        allow read: if kioskOrAdmin(companyId) || hasValidPendingInvite(companyId);
+        allow create: if admin(companyId);
+        allow update: if admin(companyId) || (
+          signedIn()
+          && hasValidPendingInvite(companyId)
+          && resource.data.email == userEmail()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['employeeUid'])
+          && request.resource.data.employeeUid == request.auth.uid
+        );
+        allow delete: if admin(companyId) || (signedIn() && resource.data.email == userEmail());
+      }
+
+      match /private/{document} {
+        allow read: if activeMember(companyId) || isCompanyOwner(companyId);
+        allow write: if kioskOrAdmin(companyId);
+      }
+
+      match /attendance/{attendanceId} {
+        allow read: if kioskOrAdmin(companyId) || (activeMember(companyId) && resource.data.employeeUid == request.auth.uid);
+        allow create: if kioskOrAdmin(companyId) || (
+          activeMember(companyId)
+          && request.resource.data.employeeUid == request.auth.uid
+          && request.resource.data.companyId == companyId
+        );
+        allow update: if kioskOrAdmin(companyId) || (
+          activeMember(companyId)
+          && resource.data.employeeUid == request.auth.uid
+          && request.resource.data.employeeUid == request.auth.uid
+          && resource.data.checkOut == null
+        );
+        allow delete: if admin(companyId);
+      }
+
+      match /attendanceCorrections/{correctionId} {
+        allow read, create: if admin(companyId);
+        allow update, delete: if false;
+      }
+
+      match /leaveRequests/{requestId} {
+        allow read: if admin(companyId) || (activeMember(companyId) && resource.data.employeeUid == request.auth.uid);
+        allow create: if activeMember(companyId)
+          && request.resource.data.employeeUid == request.auth.uid
+          && request.resource.data.companyId == companyId
+          && request.resource.data.status == 'pending';
+        allow update: if admin(companyId) || (
+          activeMember(companyId)
+          && resource.data.employeeUid == request.auth.uid
+          && resource.data.status == 'pending'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt'])
+          && request.resource.data.status == 'cancelled'
+        );
+        allow delete: if admin(companyId);
+      }
+
+      match /payroll/{payrollId} {
+        allow read: if admin(companyId) || (activeMember(companyId) && resource.data.employeeUid == request.auth.uid);
+        allow write: if admin(companyId);
+      }
+
+      match /salaryAdjustments/{adjustmentId} {
+        allow read: if admin(companyId) || (activeMember(companyId) && resource.data.employeeUid == request.auth.uid);
+        allow write: if admin(companyId);
+      }
+
+      match /auditLogs/{logId} {
+        allow read: if admin(companyId);
+        allow create: if activeMember(companyId) && request.resource.data.actorUid == request.auth.uid;
+        allow update, delete: if false;
+      }
+
+      match /{document=**} {
+        allow read, write: if false;
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
