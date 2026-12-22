@@ -9,7 +9,7 @@ export function Footer() {
           <img
             src="./assets/logo.png"
             alt="TimendeX"
-            className="h-6 w-6 rounded-lg object-cover"
+            className="h-6 w-6 object-contain"
           />
           <span>
             <strong className="font-semibold text-slate-800 dark:text-slate-200">TimendeX</strong> by{' '}
@@ -25,9 +25,6 @@ export function Footer() {
         </div>
 
         <div className="flex flex-wrap items-center gap-5">
-          <a href="./Dashboard/" className="hover:text-slate-900 dark:hover:text-white">
-            Web App
-          </a>
           <Link to="/downloads" className="hover:text-slate-900 dark:hover:text-white">
             Downloads
           </Link>

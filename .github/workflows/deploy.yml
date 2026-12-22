@@ -1,4 +1,4 @@
-name: Deploy Showcase & Live Web App to GitHub Pages
+name: Deploy Showcase to GitHub Pages
 
 on:
   push:
@@ -30,7 +30,7 @@ jobs:
             package-lock.json
             site/package-lock.json
 
-      - name: Install root app dependencies
+      - name: Install root test dependencies
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
         run: npm ci
@@ -38,18 +38,12 @@ jobs:
       - name: Install showcase dependencies
         run: npm --prefix site ci
 
-      - name: Run unit tests
-        run: npm test
+      - name: Run unit tests & verify app build
+        run: |
+          npm test
+          npm run build
 
-      - name: Build unified GitHub Pages bundle (_pages_dist)
-        env:
-          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
-          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
-          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
-          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
-          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
-          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
-          VITE_FIREBASE_APPCHECK_SITE_KEY: ${{ secrets.VITE_FIREBASE_APPCHECK_SITE_KEY }}
+      - name: Build Showcase GitHub Pages bundle (_pages_dist)
         run: npm run build:pages
 
       - name: Upload GitHub Pages artifact

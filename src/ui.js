@@ -1165,7 +1165,7 @@ export async function renderApp(root, ctx) {
     return authScreen(root);
   }
   state.page = 'Overview';
-  root.innerHTML = `<div class="app-shell"><aside class="sidebar"><div class="sidebar-head"><a class="brand" href="#"><img class="brand-mark" src="./icon.svg" alt="" /><span>TimendeX</span></a><button class="sidebar-toggle-close" id="sidebar-close-btn" aria-label="Close menu" title="Close sidebar">${ICON_CLOSE}</button></div><div class="workspace-label">WORKSPACE</div><div id="company-switcher"></div><nav id="nav"></nav><div class="side-bottom"><button class="theme-button" id="theme">${ICON_THEME} <span>Appearance</span></button><button class="user-chip" id="open-profile" style="width:100%; border-top:1px solid var(--line); margin-top:10px; padding:12px 6px;"><span class="avatar">${esc(initials(ctx.user.displayName || ctx.user.email))}</span><span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;"><b style="font-size:12px; font-weight:700;">${esc(ctx.user.displayName || 'Account')}</b><small style="color:var(--muted); font-size:10px; display:block; text-overflow:ellipsis; overflow:hidden;">${esc(ctx.user.email)}</small></span></button><button class="sidebar-signout-btn" id="logout" title="Sign out of your account">${ICON_LOGOUT}<span>Sign Out</span></button></div></aside><div class="sidebar-backdrop" id="sidebar-backdrop"></div><main class="main-area"><header class="topbar"><button class="mobile-menu" id="menu">${ICON_MENU}</button><div><div class="crumb">WORKSPACE <span>/</span> <b id="crumb">Overview</b></div><div class="top-date">${dateLabel}</div></div><button class="topbar-search-pill" id="topbar-search-btn" title="Quick Search (Ctrl+K)">${ICON_SEARCH}<span>Search workspace…</span><kbd class="kbd-badge">Ctrl K</kbd></button><div class="topbar-actions"><button class="icon-button" id="top-sound" aria-label="Toggle sound cues" title="Sound Effects">${isSoundEnabled() ? ICON_SOUND_ON : ICON_SOUND_OFF}</button><button class="icon-button" id="top-theme" aria-label="Toggle theme" title="Toggle theme">${ICON_THEME}</button></div></header><div id="content" class="content"><div class="empty-state"><span class="empty-icon spin">◌</span><h2>Loading workspace…</h2><p>Syncing your company dashboard and attendance data.</p></div></div><nav class="admin-mobile-bottom" id="admin-bottom-nav"></nav></main></div><div id="toast" class="toast"></div>`;
+  root.innerHTML = `<div class="app-shell"><aside class="sidebar"><div class="sidebar-head"><a class="brand" href="#"><img class="brand-mark" src="./icon.png" alt="" /><span>TimendeX</span></a><button class="sidebar-toggle-close" id="sidebar-close-btn" aria-label="Close menu" title="Close sidebar">${ICON_CLOSE}</button></div><div class="workspace-label">WORKSPACE</div><div id="company-switcher"></div><nav id="nav"></nav><div class="side-bottom"><button class="theme-button" id="theme">${ICON_THEME} <span>Appearance</span></button><button class="user-chip" id="open-profile" style="width:100%; border-top:1px solid var(--line); margin-top:10px; padding:12px 6px;"><span class="avatar">${esc(initials(ctx.user.displayName || ctx.user.email))}</span><span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;"><b style="font-size:12px; font-weight:700;">${esc(ctx.user.displayName || 'Account')}</b><small style="color:var(--muted); font-size:10px; display:block; text-overflow:ellipsis; overflow:hidden;">${esc(ctx.user.email)}</small></span></button><button class="sidebar-signout-btn" id="logout" title="Sign out of your account">${ICON_LOGOUT}<span>Sign Out</span></button></div></aside><div class="sidebar-backdrop" id="sidebar-backdrop"></div><main class="main-area"><header class="topbar"><button class="mobile-menu" id="menu">${ICON_MENU}</button><div><div class="crumb">WORKSPACE <span>/</span> <b id="crumb">Overview</b></div><div class="top-date">${dateLabel}</div></div><button class="topbar-search-pill" id="topbar-search-btn" title="Quick Search (Ctrl+K)">${ICON_SEARCH}<span>Search workspace…</span><kbd class="kbd-badge">Ctrl K</kbd></button><div class="topbar-actions"><button class="icon-button" id="top-sound" aria-label="Toggle sound cues" title="Sound Effects">${isSoundEnabled() ? ICON_SOUND_ON : ICON_SOUND_OFF}</button><button class="icon-button" id="top-theme" aria-label="Toggle theme" title="Toggle theme">${ICON_THEME}</button></div></header><div id="content" class="content"><div class="empty-state"><span class="empty-icon spin">◌</span><h2>Loading workspace…</h2><p>Syncing your company dashboard and attendance data.</p></div></div><nav class="admin-mobile-bottom" id="admin-bottom-nav"></nav></main></div><div id="toast" class="toast"></div>`;
   state.user = ctx.user;
   setupBackButtonHandler();
   bindShell(ctx.user);
@@ -1173,13 +1173,13 @@ export async function renderApp(root, ctx) {
 }
 
 function setupScreen(root, missing) {
-  root.innerHTML = `<main class="setup-page"><section class="setup-card"><div class="brand"><img class="brand-mark" src="./icon.svg" alt="" /><span>TimendeX</span></div><div class="setup-icon">${ICON_SETTINGS}</div><p class="eyebrow">ONE LAST SETUP</p><h1>Connect your Firebase project</h1><p class="muted">Your workspace and employee information live in your private Firebase project. Add its web app settings to enable company accounts, invitations and live data.</p><ol>${missing.map((k) => `<li><code>${esc(k)}</code></li>`).join('')}</ol><div class="setup-steps"><b>Quick start</b><span>1. Create a Firebase project and Web app</span><span>2. Enable Email/Password sign-in</span><span>3. Copy <code>.env.example</code> to <code>.env.local</code> and fill in the config</span><span>4. Add the web App Check site key, deploy Functions/rules, and configure email delivery</span></div><div class="note"><b>Multi-company by design</b><span>Each company gets a separate workspace and its own private attendance QR. Owners invite employees by verified email.</span></div></section></main>`;
+  root.innerHTML = `<main class="setup-page"><section class="setup-card"><div class="brand"><img class="brand-mark" src="./icon.png" alt="" /><span>TimendeX</span></div><div class="setup-icon">${ICON_SETTINGS}</div><p class="eyebrow">ONE LAST SETUP</p><h1>Connect your Firebase project</h1><p class="muted">Your workspace and employee information live in your private Firebase project. Add its web app settings to enable company accounts, invitations and live data.</p><ol>${missing.map((k) => `<li><code>${esc(k)}</code></li>`).join('')}</ol><div class="setup-steps"><b>Quick start</b><span>1. Create a Firebase project and Web app</span><span>2. Enable Email/Password sign-in</span><span>3. Copy <code>.env.example</code> to <code>.env.local</code> and fill in the config</span><span>4. Add the web App Check site key, deploy Functions/rules, and configure email delivery</span></div><div class="note"><b>Multi-company by design</b><span>Each company gets a separate workspace and its own private attendance QR. Owners invite employees by verified email.</span></div></section></main>`;
 }
 
 function authScreen(root) {
   const params = new URLSearchParams(location.search);
   const joinCode = params.get('join') || '';
-  root.innerHTML = `<main class="auth-page"><div class="bencho-ambient-glow" aria-hidden="true"></div><section class="auth-visual"><div class="brand"><img class="brand-mark" src="./icon.svg" alt="" /><span>TimendeX</span></div><div class="visual-copy"><p class="eyebrow">GOOD WORK, IN SYNC</p><h1>Your team,<br><em>running smoothly.</em></h1><p>Attendance, people and pay in one calm, clear workspace.</p><div class="visual-art"><div class="orbit"></div><div class="art-card"><span class="avatar big">9</span><span><b>Your team, on time</b><small>Every workday in sync.</small></span><span class="live-dot"></span></div><div class="art-card second"><span class="tiny-bars">▂ ▅ ▃ ▆ ▄</span><span><b>Work, in rhythm</b><small>Your week at a glance.</small></span></div></div></div><div class="visual-foot">MADE FOR PEOPLE WHO KEEP THINGS MOVING</div></section><section class="auth-panel"><div class="auth-mobile-brand brand"><img class="brand-mark" src="./icon.svg" alt="" /><span>TimendeX</span></div><div class="auth-box"><p class="eyebrow">WELCOME TO TIMENDEX</p><h2 id="auth-title">Sign in to your workspace</h2><p class="muted" id="auth-subtitle">Use your email and password.</p><div class="auth-tabs"><div class="auth-tab-glider" id="auth-tab-glider"></div><button class="active" data-auth="signin">Sign in</button><button data-auth="signup">Sign up</button><button data-auth="join">Join a team</button></div><form id="auth-form"><div id="signup-fields" class="hidden"><label>Company name<input name="companyName" placeholder="Your company name" autocomplete="organization" maxlength="80" /></label><label>Your name<input name="name" placeholder="Your full name" autocomplete="name" /></label></div><div id="join-fields" class="hidden"><label>Your name<input name="joinName" placeholder="Name entered by your admin" autocomplete="name" /></label><label>Invitation code<input name="invitationCode" value="${esc(joinCode)}" placeholder="16-character code from your admin" autocomplete="off" maxlength="19" aria-describedby="invitation-feedback" /></label><p id="invitation-feedback" class="field-feedback" aria-live="polite"></p></div><label>Email<input name="email" type="email" placeholder="you@example.com" autocomplete="username" required /></label><label>Password<div class="bencho-pw-wrap"><input name="password" type="password" placeholder="At least 8 characters" autocomplete="current-password" minlength="8" required aria-describedby="password-feedback" /><button type="button" class="bencho-pw-toggle" aria-label="Toggle password visibility">${ICON_EYE}</button></div><small id="password-feedback" class="field-feedback hidden" aria-live="polite">Use 8+ characters with a letter, number, and symbol.</small></label><div id="confirm-password-field" class="hidden"><label>Confirm password<div class="bencho-pw-wrap"><input name="confirmPassword" type="password" placeholder="Enter the password again" autocomplete="new-password" minlength="8" aria-describedby="confirm-feedback" /><button type="button" class="bencho-pw-toggle" aria-label="Toggle password visibility">${ICON_EYE}</button></div><small id="confirm-feedback" class="field-feedback" aria-live="polite"></small></label></div><button class="primary full" type="submit" id="auth-submit">Sign in <span>${ICON_ARROW_RIGHT}</span></button><p class="form-error" id="auth-error" role="alert"></p></form><p class="auth-privacy"><span style="display:inline-flex; vertical-align:middle; margin-right:4px;">${ICON_LOCK}</span>Your company data is private to your workspace.</p></div><footer>© 2026 TimendeX <span>Built for better workdays</span></footer></section></main>`;
+  root.innerHTML = `<main class="auth-page"><div class="bencho-ambient-glow" aria-hidden="true"></div><section class="auth-visual"><div class="brand"><img class="brand-mark" src="./icon.png" alt="" /><span>TimendeX</span></div><div class="visual-copy"><p class="eyebrow">GOOD WORK, IN SYNC</p><h1>Your team,<br><em>running smoothly.</em></h1><p>Attendance, people and pay in one calm, clear workspace.</p><div class="visual-art"><div class="orbit"></div><div class="art-card"><span class="avatar big">9</span><span><b>Your team, on time</b><small>Every workday in sync.</small></span><span class="live-dot"></span></div><div class="art-card second"><span class="tiny-bars">▂ ▅ ▃ ▆ ▄</span><span><b>Work, in rhythm</b><small>Your week at a glance.</small></span></div></div></div><div class="visual-foot">MADE FOR PEOPLE WHO KEEP THINGS MOVING</div></section><section class="auth-panel"><div class="auth-mobile-brand brand"><img class="brand-mark" src="./icon.png" alt="" /><span>TimendeX</span></div><div class="auth-box"><p class="eyebrow">WELCOME TO TIMENDEX</p><h2 id="auth-title">Sign in to your workspace</h2><p class="muted" id="auth-subtitle">Use your email and password.</p><div class="auth-tabs"><div class="auth-tab-glider" id="auth-tab-glider"></div><button class="active" data-auth="signin">Sign in</button><button data-auth="signup">Sign up</button><button data-auth="join">Join a team</button></div><form id="auth-form"><div id="signup-fields" class="hidden"><label>Company name<input name="companyName" placeholder="Your company name" autocomplete="organization" maxlength="80" /></label><label>Your name<input name="name" placeholder="Your full name" autocomplete="name" /></label></div><div id="join-fields" class="hidden"><label>Your name<input name="joinName" placeholder="Name entered by your admin" autocomplete="name" /></label><label>Invitation code<input name="invitationCode" value="${esc(joinCode)}" placeholder="16-character code from your admin" autocomplete="off" maxlength="19" aria-describedby="invitation-feedback" /></label><p id="invitation-feedback" class="field-feedback" aria-live="polite"></p></div><label>Email<input name="email" type="email" placeholder="you@example.com" autocomplete="username" required /></label><label>Password<div class="bencho-pw-wrap"><input name="password" type="password" placeholder="At least 8 characters" autocomplete="current-password" minlength="8" required aria-describedby="password-feedback" /><button type="button" class="bencho-pw-toggle" aria-label="Toggle password visibility">${ICON_EYE}</button></div><small id="password-feedback" class="field-feedback hidden" aria-live="polite">Use 8+ characters with a letter, number, and symbol.</small></label><div id="confirm-password-field" class="hidden"><label>Confirm password<div class="bencho-pw-wrap"><input name="confirmPassword" type="password" placeholder="Enter the password again" autocomplete="new-password" minlength="8" aria-describedby="confirm-feedback" /><button type="button" class="bencho-pw-toggle" aria-label="Toggle password visibility">${ICON_EYE}</button></div><small id="confirm-feedback" class="field-feedback" aria-live="polite"></small></label></div><button class="primary full" type="submit" id="auth-submit">Sign in <span>${ICON_ARROW_RIGHT}</span></button><p class="form-error" id="auth-error" role="alert"></p></form><p class="auth-privacy"><span style="display:inline-flex; vertical-align:middle; margin-right:4px;">${ICON_LOCK}</span>Your company data is private to your workspace.</p></div><footer>© 2026 TimendeX <span>Built for better workdays</span></footer></section></main>`;
 
   let mode = params.get('mode') === 'signup' ? 'signup' : joinCode || params.get('mode') === 'join' ? 'join' : 'signin';
   const form = root.querySelector('#auth-form');
@@ -1730,7 +1730,7 @@ async function workspaceSwitcherModal(user) {
     <p class="eyebrow">COMPANY WORKSPACES</p>
     <h2>Workspaces</h2>
     <p class="muted">Switch between companies or add another company to your account.</p>
-
+    
     <div class="workspace-list" style="display: flex; flex-direction: column; gap: 8px; margin: 14px 0; max-height: 220px; overflow-y: auto;">
       ${companies.map(c => {
         const isActive = c.id === state.company?.id;
@@ -3696,7 +3696,7 @@ async function enterAttendanceCodeModal(prefillCompanyId) {
     <form id="attendance-code-form">
       <input type="hidden" name="action" value="in" />
       <input type="hidden" name="attendanceCode" id="bencho-otp-hidden" value="" />
-
+      
       <div style="margin: 20px 0 10px; text-align: center;">
         <div class="bencho-otp-grid">
           <div class="bencho-otp-group">
@@ -3993,10 +3993,10 @@ async function finishScan(raw, forcedAction) {
     const isExplicitIn = forcedAction === 'in' || forcedAction === 'checkIn';
     const hasActiveCheckIn = Boolean(state.lastEmployeeDashboard?.today && !state.lastEmployeeDashboard.today.checkOut);
 
-    const action = isExplicitOut
-      ? 'checkOut'
-      : isExplicitIn
-        ? 'checkIn'
+    const action = isExplicitOut 
+      ? 'checkOut' 
+      : isExplicitIn 
+        ? 'checkIn' 
         : (hasActiveCheckIn ? 'checkOut' : 'checkIn');
 
     showToast(action === 'checkIn' ? 'Recording check-in…' : 'Recording check-out…');
@@ -4410,10 +4410,10 @@ function drawEmployees(el) {
       const isOwner = e.role === 'owner';
       const isSelf = e.uid === state.user?.uid;
       const roleText = isCoord ? 'Attendance Coordinator' : isOwner ? 'Owner' : e.role === 'admin' ? 'Admin' : 'Employee';
-      const salaryText = isCoord
-        ? '— (Kiosk Operator)'
-        : (e.salaryConfig && e.salaryConfig.type !== 'none' && !e.salaryConfig.disabled)
-          ? `${esc(e.salaryConfig.type)} · ${salaryLabel(e.salaryConfig)}`
+      const salaryText = isCoord 
+        ? '— (Kiosk Operator)' 
+        : (e.salaryConfig && e.salaryConfig.type !== 'none' && !e.salaryConfig.disabled) 
+          ? `${esc(e.salaryConfig.type)} · ${salaryLabel(e.salaryConfig)}` 
           : '<span class="status pending"><i></i>Disabled</span>';
 
       let actionButtons = `<button class="text-button" data-edit-employee="${e.uid}">Edit</button>`;
@@ -4607,12 +4607,12 @@ function renderAttendanceRecordsSubtab(container, parentEl) {
 
         <div class="date-stepper-wrap">
           <button class="date-stepper-btn" id="date-prev-btn" title="Previous ${attendanceViewMode}">${ICON_CARET_LEFT}</button>
-          <input
-            type="${attendanceViewMode === 'monthly' ? 'month' : 'date'}"
-            class="date-stepper-input"
-            id="attendance-date-input"
-            value="${attendanceViewMode === 'monthly' ? selectedAttendanceDate.slice(0, 7) : selectedAttendanceDate}"
-            max="${attendanceViewMode === 'monthly' ? todayStr.slice(0, 7) : todayStr}"
+          <input 
+            type="${attendanceViewMode === 'monthly' ? 'month' : 'date'}" 
+            class="date-stepper-input" 
+            id="attendance-date-input" 
+            value="${attendanceViewMode === 'monthly' ? selectedAttendanceDate.slice(0, 7) : selectedAttendanceDate}" 
+            max="${attendanceViewMode === 'monthly' ? todayStr.slice(0, 7) : todayStr}" 
           />
           <button class="date-stepper-btn ${isNextDisabled ? 'disabled' : ''}" id="date-next-btn" ${isNextDisabled ? 'disabled' : ''} title="Next ${attendanceViewMode}">${ICON_CARET_RIGHT}</button>
         </div>
@@ -5058,7 +5058,7 @@ function editRoundPayrollModal(p, onUpdate) {
     <p class="eyebrow">ADMIN SALARY ADJUSTMENT</p>
     <h2>Edit or Round Payroll</h2>
     <p class="muted">Adjust, round, or manually override payroll for <b>${esc(p.employeeName)}</b> (${esc(p.month)}).</p>
-
+    
     <div style="background:var(--surface-2, #f8faf9); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:12px 0;">
       <div style="display:flex; justify-content:space-between; margin-bottom:6px; font-size:0.88rem;">
         <span class="muted">Current Net Pay:</span>
@@ -6214,7 +6214,7 @@ function settingsPage(el) {
         <!-- Banner -->
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-bottom: 18px; border-bottom: 1px solid var(--line);">
           <div style="display: flex; align-items: center; gap: 14px;">
-            <img class="brand-mark" src="./icon.svg" alt="TimendeX" style="width: 48px; height: 48px; border-radius: 12px; flex-shrink: 0;" />
+            <img class="brand-mark" src="./icon.png" alt="TimendeX" style="width: 48px; height: 48px; border-radius: 12px; flex-shrink: 0;" />
             <div>
               <div style="display: flex; align-items: center; gap: 8px;">
                 <h2 style="font-size: 1.15rem; margin: 0; font-weight: 800; color: var(--ink);">TimendeX is up to date</h2>
@@ -6260,7 +6260,7 @@ function settingsPage(el) {
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-bottom: 20px; border-bottom: 1px solid var(--line);">
           <div style="display: flex; align-items: center; gap: 14px;">
             <div style="width: 52px; height: 52px; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: var(--surface-2); flex-shrink: 0; display:flex; align-items:center; justify-content:center;">
-              <img src="./focit.png" alt="Foc-It" style="width: 100%; height: 100%; object-fit: cover;" data-fallback="./icon.svg" />
+              <img src="./focit.png" alt="Foc-It" style="width: 100%; height: 100%; object-fit: cover;" data-fallback="./icon.png" />
             </div>
             <div>
               <h2 style="font-size: 1.2rem; font-weight: 800; color: var(--ink); margin: 0;">Foc-It</h2>
@@ -6285,7 +6285,7 @@ function settingsPage(el) {
               <span style="font-size: 10px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.8px;">Creator &amp; Development</span>
               <div style="display: flex; align-items: center; gap: 12px; margin-top: 10px;">
                 <div style="width: 44px; height: 44px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: var(--surface); flex-shrink: 0; display:flex; align-items:center; justify-content:center;">
-                  <img src="./azmee7.png" alt="azmee7" style="width: 100%; height: 100%; object-fit: cover;" data-fallback="./icon.svg" />
+                  <img src="./azmee7.png" alt="azmee7" style="width: 100%; height: 100%; object-fit: cover;" data-fallback="./icon.png" />
                 </div>
                 <div>
                   <b style="font-size: 13px; color: var(--ink); display: block;">azmee7 (Azmi)</b>
@@ -6846,7 +6846,7 @@ async function showQr() {
     <p class="eyebrow">TEAM ATTENDANCE · LIVE 10-MIN QR</p>
     <h2>Your Company QR</h2>
     <p class="muted">Employees open TimendeX on their phone and scan this live QR, or enter the 8-digit attendance code below.</p>
-
+    
     <div style="display:flex;align-items:center;justify-content:space-between;margin:12px 0 14px 0;gap:8px;background:var(--surface-2, #f5f7f6);padding:8px 12px;border-radius:8px;">
       <label style="margin:0;font-size:0.85rem;display:flex;align-items:center;gap:6px;"><b>QR Mode:</b>
         <select id="qr-mode-select" style="font-size:0.82rem;padding:4px 8px;border-radius:6px;border:1px solid var(--line);">
@@ -6873,7 +6873,7 @@ async function showQr() {
     </div>
 
     <div class="qr-frame" id="qr-target"><div class="qr-loading">Creating your secure QR…</div></div>
-
+    
     <div id="attendance-code-container" style="margin: 14px 0; background: var(--surface-2, rgba(8,126,112,0.06)); border: 1.5px dashed var(--primary, #087e70); border-radius: 10px; padding: 12px; text-align: center;">
       <p style="margin: 0 0 4px 0; font-size: 0.78rem; font-weight: 700; color: var(--text-muted, #555); letter-spacing: 0.5px;">8-DIGIT ATTENDANCE CODE</p>
       <div style="display: flex; align-items: center; justify-content: center; gap: 10px;">
@@ -6933,7 +6933,7 @@ async function showQr() {
         if (timerBox) timerBox.style.display = 'none';
         if (hint) hint.textContent = res.qrMode === 'dynamic' ? 'Changes daily at midnight · 8-digit attendance code' : 'Static attendance code until you reset base QR';
       }
-
+      
       const copyBtn = document.querySelector('#copy-att-code');
       if (copyBtn) {
         copyBtn.onclick = async () => {
@@ -7506,7 +7506,7 @@ async function profilePage(el, user = state.user) {
       <div style="display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; padding:14px; background:var(--surface-2); border:1px solid var(--line); border-radius:12px;">
         <div style="display:flex; align-items:center; gap:12px;">
           <div style="width:42px; height:42px; border-radius:10px; overflow:hidden; border:1px solid var(--line); background:var(--surface); display:flex; align-items:center; justify-content:center;">
-            <img src="./focit.png" alt="Foc-It" style="width:100%; height:100%; object-fit:cover;" data-fallback="./icon.svg" />
+            <img src="./focit.png" alt="Foc-It" style="width:100%; height:100%; object-fit:cover;" data-fallback="./icon.png" />
           </div>
           <div>
             <b style="font-size:13px; color:var(--ink); display:block;">Foc-It · azmee7 (Azmi)</b>

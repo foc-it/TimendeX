@@ -114,7 +114,7 @@ export function computeWorkingAndLateMinutes(checkInVal, checkOutVal, settings =
   const workingMinutes = rawMinutes;
 
   const standardMinutes = Number(settings.standardMinutes) || 480;
-
+  
   // Overtime:
   // If checked in AFTER working schedule ended, calculate overtime directly from check-in time!
   let overtimeByShiftEnd = 0;

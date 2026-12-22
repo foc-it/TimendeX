@@ -1,6 +1,0 @@
-{
-  "appId": "com.focit.shoppulse",
-  "appName": "Timendex",
-  "webDir": "dist",
-  "server": { "androidScheme": "https" }
-}

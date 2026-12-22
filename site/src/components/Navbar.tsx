@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { ArrowUpRight, Download, Github } from 'lucide-react';
+import { Download, Github } from 'lucide-react';
 import { ThemeToggle } from '@/components/animations/ThemeToggle';
 import { MagneticButton } from '@/components/animations/MagneticButton';
 import { ExpandingButton } from '@/components/motion/MotionPrimitives';
@@ -82,18 +82,11 @@ export function Navbar({ theme, onToggleTheme }: NavbarProps) {
           }}
           className="flex items-center gap-2.5 rounded-full px-1.5 py-1 text-sm font-bold tracking-tight text-slate-900 dark:text-white cursor-pointer"
         >
-          <span className="relative flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-transparent">
-            <img
-              src="./assets/logo.png"
-              alt="TimendeX logo"
-              className="h-8 w-8 object-contain dark:brightness-95"
-            />
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 rounded-xl hidden dark:block"
-              style={{ boxShadow: 'inset 0 0 8px 3px rgba(0, 0, 0, 0.72)' }}
-            />
-          </span>
+          <img
+            src="./assets/logo.png"
+            alt="TimendeX logo"
+            className="h-8 w-8 shrink-0 object-contain"
+          />
           <span className="font-display">TimendeX</span>
         </button>
 
@@ -163,14 +156,6 @@ export function Navbar({ theme, onToggleTheme }: NavbarProps) {
               TimendeX
             </motion.span>
           </motion.a>
-
-          <a
-            href="./Dashboard/"
-            className="hidden lg:inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-500/20 dark:border-emerald-400/25 dark:bg-emerald-400/10 dark:text-emerald-300 dark:hover:bg-emerald-400/20"
-          >
-            Web App
-            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </a>
 
           <MagneticButton strength={0.2}>
             <button

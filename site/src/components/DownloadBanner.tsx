@@ -29,13 +29,6 @@ export function DownloadBanner() {
                 Open Download Screen
               </Link>
               <a
-                href="./Dashboard/"
-                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-400/15 px-4 py-2.5 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-400/25"
-              >
-                Launch Web App
-                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </a>
-              <a
                 href={GITHUB_RELEASE_PAGE}
                 target="_blank"
                 rel="noopener noreferrer"
