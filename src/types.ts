@@ -79,6 +79,12 @@ export interface PayrollResult {
   adjustmentReasons: Array<{ type: string; amountPaise: number; reason?: string }>;
 }
 
+export interface EmployeeCustomSchedule {
+  enabled: boolean;
+  scheduledStart: string;
+  scheduledEnd: string;
+}
+
 export interface CompanyWorkSettings {
   scheduledStart?: string;
   scheduledEnd?: string;

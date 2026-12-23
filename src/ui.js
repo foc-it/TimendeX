@@ -1562,16 +1562,26 @@ let currentGo = null;
 
 
 
+let activeRenderSeq = 0;
+let lastTouchNavAt = 0;
+
 function attachBarSlideControl(bar, selector, getVal, onSelect) {
   if (!bar) return;
+  bar.__slideCfg = { selector, getVal, onSelect };
+  if (bar.dataset.slideBound === '1') return;
+  bar.dataset.slideBound = '1';
+
   let activeVal = null;
   let isSliding = false;
+  let moved = false;
 
   const findBtnAt = (clientX, clientY) => {
+    const cfg = bar.__slideCfg;
+    if (!cfg) return null;
     const el = document.elementFromPoint(clientX, clientY);
-    const directBtn = el?.closest(selector);
+    const directBtn = el?.closest(cfg.selector);
     if (directBtn && bar.contains(directBtn)) return directBtn;
-    const btns = Array.from(bar.querySelectorAll(selector));
+    const btns = Array.from(bar.querySelectorAll(cfg.selector));
     for (const b of btns) {
       const rect = b.getBoundingClientRect();
       if (clientX >= rect.left && clientX <= rect.right && clientY >= rect.top - 20 && clientY <= rect.bottom + 20) {
@@ -1584,20 +1594,22 @@ function attachBarSlideControl(bar, selector, getVal, onSelect) {
   bar.addEventListener('touchstart', (e) => {
     if (!e.touches || e.touches.length === 0) return;
     isSliding = true;
+    moved = false;
     activeVal = null;
   }, { passive: true });
 
   bar.addEventListener('touchmove', (e) => {
-    if (!isSliding || !e.touches || e.touches.length === 0) return;
+    const cfg = bar.__slideCfg;
+    if (!isSliding || !cfg || !e.touches || e.touches.length === 0) return;
     const touch = e.touches[0];
     const target = findBtnAt(touch.clientX, touch.clientY);
     if (target) {
-      const val = getVal(target);
+      const val = cfg.getVal(target);
       if (val && val !== activeVal) {
+        moved = true;
         activeVal = val;
-        // Immediate clean discrete highlight on current tab/button (no stuck in-between state)
-        bar.querySelectorAll(selector).forEach((b) => {
-          const match = getVal(b) === val;
+        bar.querySelectorAll(cfg.selector).forEach((b) => {
+          const match = cfg.getVal(b) === val;
           b.classList.toggle('active', match);
           b.classList.toggle('selected', match);
         });
@@ -1606,26 +1618,43 @@ function attachBarSlideControl(bar, selector, getVal, onSelect) {
   }, { passive: true });
 
   bar.addEventListener('touchend', (e) => {
-    if (isSliding) {
-      if (activeVal) {
-        onSelect(activeVal);
+    const cfg = bar.__slideCfg;
+    if (isSliding && cfg) {
+      if (moved && activeVal) {
+        lastTouchNavAt = Date.now();
+        cfg.onSelect(activeVal);
       } else if (e.changedTouches && e.changedTouches.length > 0) {
         const touch = e.changedTouches[0];
         const target = findBtnAt(touch.clientX, touch.clientY);
         if (target) {
-          const val = getVal(target);
-          if (val) onSelect(val);
+          const val = cfg.getVal(target);
+          if (val) {
+            lastTouchNavAt = Date.now();
+            cfg.onSelect(val);
+          }
         }
       }
     }
     isSliding = false;
+    moved = false;
     activeVal = null;
   }, { passive: true });
 
   bar.addEventListener('touchcancel', () => {
     isSliding = false;
+    moved = false;
     activeVal = null;
   }, { passive: true });
+}
+
+function triggerMobileSectionAnim() {
+  const content = document.querySelector('#content');
+  if (!content) return;
+  if (typeof window !== 'undefined' && window.innerWidth <= 600) {
+    content.classList.remove('mobile-nav-anim');
+    void content.offsetWidth;
+    content.classList.add('mobile-nav-anim');
+  }
 }
 
 export function renderAdminBottomNav() {
@@ -1635,28 +1664,42 @@ export function renderAdminBottomNav() {
     renderEmployeeBottomNav();
     return;
   }
+  const isCoord = ['coordinator', 'operator'].includes(state.member?.role);
+  const modeKey = isCoord ? 'kiosk' : 'admin';
   bar.className = 'admin-mobile-bottom floating-bottom-nav';
   bar.style.display = 'flex';
-  if (['coordinator', 'operator'].includes(state.member?.role)) {
-    const isProf = state.page === 'Profile';
-    bar.innerHTML = `
-      <button class="${!isProf ? 'active' : ''}" data-nav="Overview"><span class="bottom-icon">${ICON_SCAN}</span><small>Kiosk</small></button>
-      <button class="${isProf ? 'active' : ''}" data-nav="Profile"><span class="bottom-icon">${ICON_PROFILE}</span><small>Profile</small></button>
-    `;
-  } else {
-    bar.innerHTML = `
-      <button class="${state.page === 'Overview' ? 'active' : ''}" data-nav="Overview"><span class="bottom-icon">${ICON_HOME}</span><small>Home</small></button>
-      <button class="${state.page === 'Attendance' ? 'active' : ''}" data-nav="Attendance"><span class="bottom-icon">${ICON_ATTENDANCE}</span><small>Attendance</small></button>
-      <button class="${state.page === 'Payroll' ? 'active' : ''}" data-nav="Payroll"><span class="bottom-icon">${ICON_PAYROLL}</span><small>Payroll</small></button>
-      <button class="${state.page === 'Reports' ? 'active' : ''}" data-nav="Reports"><span class="bottom-icon">${ICON_REPORTS}</span><small>Report</small></button>
-      <button class="${state.page === 'Profile' ? 'active' : ''}" data-nav="Profile"><span class="bottom-icon">${ICON_PROFILE}</span><small>Profile</small></button>
-    `;
+
+  if (bar.dataset.navMode !== modeKey) {
+    bar.dataset.navMode = modeKey;
+    if (isCoord) {
+      bar.innerHTML = `
+        <button data-nav="Overview"><span class="bottom-icon">${ICON_SCAN}</span><small>Kiosk</small></button>
+        <button data-nav="Profile"><span class="bottom-icon">${ICON_PROFILE}</span><small>Profile</small></button>
+      `;
+    } else {
+      bar.innerHTML = `
+        <button data-nav="Overview"><span class="bottom-icon">${ICON_HOME}</span><small>Home</small></button>
+        <button data-nav="Attendance"><span class="bottom-icon">${ICON_ATTENDANCE}</span><small>Attendance</small></button>
+        <button data-nav="Payroll"><span class="bottom-icon">${ICON_PAYROLL}</span><small>Payroll</small></button>
+        <button data-nav="Reports"><span class="bottom-icon">${ICON_REPORTS}</span><small>Report</small></button>
+        <button data-nav="Profile"><span class="bottom-icon">${ICON_PROFILE}</span><small>Profile</small></button>
+      `;
+    }
+    bar.querySelectorAll('[data-nav]').forEach((btn) => {
+      btn.onclick = () => {
+        if (Date.now() - lastTouchNavAt < 350) return;
+        navigatePage(btn.dataset.nav);
+      };
+    });
   }
+
   bar.querySelectorAll('[data-nav]').forEach((btn) => {
-    btn.onclick = () => {
-      navigatePage(btn.dataset.nav);
-    };
+    const isActive = isCoord
+      ? (state.page === 'Profile' ? btn.dataset.nav === 'Profile' : btn.dataset.nav === 'Overview')
+      : btn.dataset.nav === state.page;
+    btn.classList.toggle('active', isActive);
   });
+
   attachBarSlideControl(bar, '[data-nav]', (btn) => btn.dataset.nav, (p) => navigatePage(p));
 }
 
@@ -1666,23 +1709,34 @@ export function renderEmployeeBottomNav() {
   bar.className = 'employee-bottom floating-bottom-nav';
   bar.style.display = 'flex';
   const cur = (state.page === 'Today' || !state.page) ? 'Dashboard' : state.page;
-  bar.innerHTML = `
-    <button class="${cur === 'Dashboard' ? 'active' : ''}" data-emp-nav="Dashboard"><span>${ICON_HOME}</span><small>Dashboard</small></button>
-    <button class="${cur === 'Leave' ? 'active' : ''}" data-emp-nav="Leave"><span>${ICON_LEAVE}</span><small>Leave</small></button>
-    <button class="${cur === 'Scan' ? 'active' : ''}" data-emp-nav="Scan"><span>${ICON_SCAN}</span><small>Scan</small></button>
-    <button class="${cur === 'Attendance' ? 'active' : ''}" data-emp-nav="Attendance"><span>${ICON_ATTENDANCE}</span><small>Attendance</small></button>
-    <button class="${cur === 'Profile' ? 'active' : ''}" data-emp-nav="Profile"><span>${ICON_PROFILE}</span><small>Profile</small></button>
-  `;
+
+  if (bar.dataset.navMode !== 'employee') {
+    bar.dataset.navMode = 'employee';
+    bar.innerHTML = `
+      <button data-emp-nav="Dashboard"><span>${ICON_HOME}</span><small>Dashboard</small></button>
+      <button data-emp-nav="Leave"><span>${ICON_LEAVE}</span><small>Leave</small></button>
+      <button data-emp-nav="Scan"><span>${ICON_SCAN}</span><small>Scan</small></button>
+      <button data-emp-nav="Attendance"><span>${ICON_ATTENDANCE}</span><small>Attendance</small></button>
+      <button data-emp-nav="Profile"><span>${ICON_PROFILE}</span><small>Profile</small></button>
+    `;
+    bar.querySelectorAll('[data-emp-nav]').forEach((btn) => {
+      btn.onclick = () => {
+        if (Date.now() - lastTouchNavAt < 350) return;
+        navigateEmployeePage(btn.dataset.empNav);
+      };
+    });
+  }
+
   bar.querySelectorAll('[data-emp-nav]').forEach((btn) => {
-    btn.onclick = () => {
-      navigateEmployeePage(btn.dataset.empNav);
-    };
+    btn.classList.toggle('active', btn.dataset.empNav === cur);
   });
+
   attachBarSlideControl(bar, '[data-emp-nav]', (btn) => btn.dataset.empNav, (p) => navigateEmployeePage(p));
 }
 
 export function navigateEmployeePage(page, { pushHistory = true } = {}) {
   state.page = page;
+  const seq = ++activeRenderSeq;
   const crumbEl = document.querySelector('#crumb');
   if (crumbEl) crumbEl.textContent = page;
   const content = document.querySelector('#content');
@@ -1692,6 +1746,8 @@ export function navigateEmployeePage(page, { pushHistory = true } = {}) {
   }
   renderEmployeeBottomNav();
   document.querySelectorAll('[data-emp-page]').forEach((b) => b.classList.toggle('selected', b.dataset.empPage === page));
+  triggerMobileSectionAnim();
+  window.scrollTo?.(0, 0);
   if (page === 'Leave') {
     employeeLeavePage(content);
   } else if (page === 'Scan') {
@@ -1699,7 +1755,7 @@ export function navigateEmployeePage(page, { pushHistory = true } = {}) {
   } else if (page === 'Attendance') {
     employeeAttendancePage(content);
   } else if (page === 'Profile') {
-    profilePage(content, state.user);
+    profilePage(content, state.user, seq);
   } else {
     employeeDashboardPage(content);
   }
@@ -1707,12 +1763,12 @@ export function navigateEmployeePage(page, { pushHistory = true } = {}) {
 
 export function navigatePage(page, { pushHistory = true } = {}) {
   state.page = page;
+  const seq = ++activeRenderSeq;
   const crumbEl = document.querySelector('#crumb');
   if (crumbEl) crumbEl.textContent = page === 'Overview' ? 'Overview' : page;
   if (!isApplyingPopstate && pushHistory) {
     syncWebSectionUrl(page);
   }
-  renderPage(state.user);
   document.querySelectorAll('[data-page]').forEach((b) => b.classList.toggle('selected', b.dataset.page === page));
   if (state.member?.role === 'employee') {
     renderEmployeeBottomNav();
@@ -1722,6 +1778,9 @@ export function navigatePage(page, { pushHistory = true } = {}) {
   document.querySelector('.sidebar')?.classList.remove('open');
   document.querySelector('#sidebar-backdrop')?.classList.remove('active');
   document.body.classList.remove('sidebar-open');
+  triggerMobileSectionAnim();
+  window.scrollTo?.(0, 0);
+  renderPage(state.user, seq);
 }
 
 function bindShell(user) {
@@ -3085,7 +3144,7 @@ function configureEmployeeShell() {
   }
 }
 
-async function renderPage(user = state.user) {
+async function renderPage(user = state.user, seq = ++activeRenderSeq) {
   const content = document.querySelector('#content'); if (!content || !state.company) return;
   if (state.member?.role === 'employee') {
     configureEmployeeShell();
@@ -3093,13 +3152,13 @@ async function renderPage(user = state.user) {
     if (state.page === 'Leave') return employeeLeavePage(content);
     if (state.page === 'Scan') return employeeScanPage(content);
     if (state.page === 'Attendance') return employeeAttendancePage(content);
-    if (state.page === 'Profile') return profilePage(content, user);
+    if (state.page === 'Profile') return profilePage(content, user, seq);
     return employeeDashboardPage(content);
   }
   renderAdminBottomNav();
   if (['coordinator', 'operator'].includes(state.member?.role)) {
     configureCoordinatorShell();
-    if (state.page === 'Profile') return profilePage(content, user);
+    if (state.page === 'Profile') return profilePage(content, user, seq);
     return coordinatorHome(content);
   }
   if (state.page === 'Overview') return dashboard(content, user);
@@ -3109,7 +3168,7 @@ async function renderPage(user = state.user) {
   if (state.page === 'Payroll') return payrollPage(content);
   if (state.page === 'Reports') return reportsPage(content);
   if (state.page === 'Settings') return settingsPage(content);
-  if (state.page === 'Profile') return profilePage(content, user);
+  if (state.page === 'Profile') return profilePage(content, user, seq);
 }
 
 export async function employeeDashboardPage(el) {
@@ -5797,7 +5856,7 @@ async function showEmployeePayslips() {
           </div>
         `).join('')}
       </div>
-      <button class="close-button" id="close-modal">Close</button>
+      <button type="button" class="secondary full" id="close-modal" style="margin-top: 12px;">Close</button>
     `);
     document.querySelectorAll('[data-open-slip]').forEach((btn) => btn.onclick = () => openPayslip(rows.find((p) => p.id === btn.dataset.openSlip)));
     document.querySelectorAll('[data-slip]').forEach((btn) => btn.onclick = () => downloadPayslip(rows.find((p) => p.id === btn.dataset.slip)));
@@ -6702,6 +6761,50 @@ function salaryFieldsHtml(config = {}) {
 }
 function bindSalaryForm(form) { form.querySelector('[name=salaryType]').onchange = (e) => form.querySelectorAll('[data-salary-fields]').forEach((el) => el.classList.toggle('hidden', el.dataset.salaryFields !== e.target.value)); }
 function salaryConfigFromForm(form) { const fd = new FormData(form); const type = fd.get('salaryType'); const config = { type, overtimeMultiplier: Number(fd.get('overtimeMultiplier')), attendanceProration: fd.get('attendanceProration') === 'on' }; const amount = (key) => { const value = Number(fd.get(key)); if (!Number.isFinite(value) || value <= 0) throw new Error('Enter a salary amount greater than zero.'); return Math.round(value * 100); }; if (type === 'monthly') config.monthlyAmountPaise = amount('monthlyAmount'); if (type === 'daily') { config.dailyRatePaise = amount('dailyRate'); const half = Number(fd.get('halfDayRate')); config.halfDayRatePaise = Number.isFinite(half) && half >= 0 ? Math.round(half * 100) : Math.round(config.dailyRatePaise / 2); } if (type === 'hourly') config.hourlyRatePaise = amount('hourlyRate'); return config; }
+function customScheduleFieldsHtml(schedule = null) {
+  const companySettings = state.company?.settings || {};
+  const enabled = Boolean(schedule && schedule.enabled === true);
+  const startVal = (schedule?.scheduledStart) || companySettings.scheduledStart || '09:00';
+  const endVal = (schedule?.scheduledEnd) || companySettings.scheduledEnd || '18:00';
+  return `
+    <div style="margin: 12px 0; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2, #f8faf9);">
+      <label class="check-label" style="margin: 0;">
+        <input name="useCustomSchedule" type="checkbox" ${enabled ? 'checked' : ''} />
+        <span>Custom working time (Check-in &amp; Check-out)</span>
+      </label>
+      <div data-custom-schedule-fields class="form-row ${enabled ? '' : 'hidden'}" style="margin-top: 10px;">
+        <label style="margin: 0;">Expected check-in
+          <input type="time" name="customScheduledStart" value="${esc(startVal)}" ${enabled ? 'required' : ''} />
+        </label>
+        <label style="margin: 0;">Expected check-out
+          <input type="time" name="customScheduledEnd" value="${esc(endVal)}" ${enabled ? 'required' : ''} />
+        </label>
+      </div>
+    </div>
+  `;
+}
+function bindCustomScheduleForm(form) {
+  const cb = form?.querySelector('[name=useCustomSchedule]');
+  const box = form?.querySelector('[data-custom-schedule-fields]');
+  const startInput = form?.querySelector('[name=customScheduledStart]');
+  const endInput = form?.querySelector('[name=customScheduledEnd]');
+  if (!cb || !box) return;
+  const sync = () => {
+    const on = cb.checked;
+    box.classList.toggle('hidden', !on);
+    if (startInput) startInput.required = on;
+    if (endInput) endInput.required = on;
+  };
+  cb.addEventListener('change', sync);
+  sync();
+}
+function customScheduleFromForm(form) {
+  const cb = form?.querySelector('[name=useCustomSchedule]');
+  if (!cb || !cb.checked) return null;
+  const scheduledStart = form.querySelector('[name=customScheduledStart]')?.value?.trim() || '09:00';
+  const scheduledEnd = form.querySelector('[name=customScheduledEnd]')?.value?.trim() || '18:00';
+  return { enabled: true, scheduledStart, scheduledEnd };
+}
 function money(paise) { return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format((paise || 0) / 100); }
 function salaryLabel(config) { return config.type === 'monthly' ? money(config.monthlyAmountPaise) : config.type === 'daily' ? `${money(config.dailyRatePaise)}/day` : `${money(config.hourlyRatePaise)}/hour`; }
 
@@ -6725,6 +6828,7 @@ function inviteModal(defaultRole = 'employee') {
       <div id="employee-extra-fields" class="${isAdminInvite ? 'hidden' : ''}">
         <label>Employee ID <small>(optional)</small><input name="employeeCode" placeholder="e.g. EMP-04" /></label>
         ${salaryFieldsHtml()}
+        ${customScheduleFieldsHtml(null)}
       </div>
       <button class="primary full">Create invite code <span>${ICON_ARROW_RIGHT}</span></button>
       <p class="form-error" id="modal-error" role="alert"></p>
@@ -6732,6 +6836,7 @@ function inviteModal(defaultRole = 'employee') {
   `);
   const form = document.querySelector('#invite-form');
   bindSalaryForm(form);
+  bindCustomScheduleForm(form);
   const roleSelect = form.querySelector('#invite-role-select');
   const otherAdminsBox = document.querySelector('#other-company-admins-box');
 
@@ -6808,7 +6913,8 @@ function inviteModal(defaultRole = 'employee') {
         email: fd.get('email'),
         role,
         employeeCode: role === 'employee' ? fd.get('employeeCode') : '',
-        salaryConfig: role === 'employee' ? salaryConfigFromForm(form) : null
+        salaryConfig: role === 'employee' ? salaryConfigFromForm(form) : null,
+        customSchedule: role === 'employee' ? customScheduleFromForm(form) : null
       });
       closeModal();
       if (state.page === 'Employees' || state.page === 'Profile') await renderPage();
@@ -6848,6 +6954,7 @@ function employeeModal(employee) {
     <div id="employee-modal-extra-fields" style="${isCoord ? 'display:none;' : ''}">
       <label>Employee ID<input name="employeeCode" value="${esc(employee.employeeCode || '')}" /></label>
       ${salaryFieldsHtml(config)}
+      ${customScheduleFieldsHtml(employee.customSchedule || null)}
     </div>
     <button class="primary full" style="margin-top:14px;">Save member <span>${ICON_ARROW_RIGHT}</span></button>
     <p class="form-error" id="modal-error"></p>
@@ -6862,6 +6969,7 @@ function employeeModal(employee) {
 
   const form = document.querySelector('#edit-employee-form');
   bindSalaryForm(form);
+  bindCustomScheduleForm(form);
   const roleSelect = form.querySelector('#edit-member-role');
   const extraFields = form.querySelector('#employee-modal-extra-fields');
 
@@ -6903,7 +7011,8 @@ function employeeModal(employee) {
         name: fd.get('name'),
         role: chosenRole,
         employeeCode: isNowCoord ? null : fd.get('employeeCode'),
-        salaryConfig: isNowCoord ? { type: 'none', disabled: true } : salaryConfigFromForm(form)
+        salaryConfig: isNowCoord ? { type: 'none', disabled: true } : salaryConfigFromForm(form),
+        customSchedule: isNowCoord ? null : customScheduleFromForm(form)
       });
       closeModal();
       showToast('Member details updated.');
@@ -7300,7 +7409,7 @@ function scheduleModal() {
 }
 
 function modal(html) {
-  document.querySelector('#modal-root')?.remove();
+  closeModal();
   const wrap = document.createElement('div');
   wrap.id = 'modal-root';
   wrap.className = 'modal-backdrop';
@@ -7308,6 +7417,18 @@ function modal(html) {
   document.body.append(wrap);
   const modalBox = wrap.querySelector('.modal');
   if (modalBox) {
+    // Ensure EVERY popup across all platforms has a compact X close button at the top-right corner.
+    if (!modalBox.querySelector('.qr-head .close-button')) {
+      const cornerBtn = document.createElement('button');
+      cornerBtn.type = 'button';
+      cornerBtn.className = 'close-button modal-close-corner';
+      cornerBtn.id = 'modal-close-corner';
+      cornerBtn.setAttribute('aria-label', 'Close popup');
+      cornerBtn.title = 'Close';
+      cornerBtn.innerHTML = ICON_CLOSE;
+      cornerBtn.addEventListener('click', closeModal);
+      modalBox.prepend(cornerBtn);
+    }
     modalBox.scrollTop = 0;
     wrap.scrollTop = 0;
     modalBox.focus?.();
@@ -7315,7 +7436,15 @@ function modal(html) {
   wrap.onclick = (e) => { if (e.target === wrap) closeModal(); };
   document.querySelector('#close-modal')?.addEventListener('click', closeModal);
 }
-function closeModal() { document.querySelector('#modal-root')?.remove(); }
+function closeModal() {
+  clearInterval(attCodeTimer);
+  clearInterval(qrModalRefreshTimer);
+  if (window.activeQrScanner) {
+    try { window.activeQrScanner.stop().catch(() => {}); } catch (_) {}
+    window.activeQrScanner = null;
+  }
+  document.querySelector('#modal-root')?.remove();
+}
 
 function showConfirmDialog(options = {}) {
   const opts = typeof options === 'string' ? { message: options } : options;
@@ -7463,13 +7592,17 @@ function invitationCheckError(e) {
 function friendlyError(e) { const code = e?.code || ''; return ({ 'auth/email-already-in-use': 'An account already exists for this email.', 'auth/invalid-credential': 'Email or password is incorrect. Check both and try again.', 'auth/wrong-password': 'Email or password is incorrect. Check both and try again.', 'auth/user-not-found': 'Email or password is incorrect. Check both and try again.', 'auth/weak-password': 'Use at least 8 characters with a letter, number, and symbol.', 'auth/network-request-failed': 'Network connection failed. Please check your internet connection and try again.', 'auth/too-many-requests': 'Too many unsuccessful attempts. Please wait a moment and try again.', 'functions/already-exists': 'That employee is already a member of this company.', 'functions/permission-denied': 'You do not have permission for that action.', 'functions/unauthenticated': 'Please sign in to continue.', 'functions/not-found': 'That workspace or record could not be found.', 'unavailable': 'Network service is temporarily unavailable. Please retry.' })[code] || e?.message?.replace(/^Firebase: /, '') || 'Something went wrong. Please try again.'; }
 function formatTime(t) { const d = t?.toDate ? t.toDate() : new Date(t); return d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }); }
 
-async function profilePage(el, user = state.user) {
+async function profilePage(el, user = state.user, seq = activeRenderSeq) {
   state.page = 'Profile';
   const crumbEl = document.querySelector('#crumb');
   if (crumbEl) crumbEl.textContent = 'Profile';
   document.querySelectorAll('[data-page]').forEach((b) => b.classList.toggle('selected', b.dataset.page === 'Profile'));
   document.querySelectorAll('[data-coord-page]').forEach((b) => b.classList.toggle('selected', b.dataset.coordPage === 'profile'));
-  renderAdminBottomNav();
+  if (state.member?.role === 'employee') {
+    renderEmployeeBottomNav();
+  } else {
+    renderAdminBottomNav();
+  }
 
   const isCoord = ['coordinator', 'operator'].includes(state.member?.role);
   if (isCoord) {
@@ -7775,12 +7908,30 @@ async function profilePage(el, user = state.user) {
     settingsCard.querySelector('#profile-settings-invite')?.addEventListener('click', () => inviteModal('employee'));
   }
 
+  const bindProfileBackNav = () => {
+    el.querySelector('#profile-back-nav')?.addEventListener('click', () => {
+      if (state.member?.role === 'employee') {
+        navigateEmployeePage('Dashboard');
+      } else if (['coordinator', 'operator'].includes(state.member?.role)) {
+        state.page = 'Overview';
+        syncWebSectionUrl('Overview');
+        coordinatorHome(el);
+      } else {
+        navigatePage('Overview');
+      }
+    });
+  };
+  bindProfileBackNav();
+
   // Admin list
   if (isAdmin) {
     try {
       const d = await call('getEmployees', { companyId: state.company.id });
+      if (seq !== activeRenderSeq || state.page !== 'Profile') return;
+      const listContainer = el.querySelector('#admin-list');
+      if (!listContainer) return;
       const admins = (d.employees || []).filter((m) => ['owner', 'admin'].includes(m.role));
-      el.querySelector('#admin-list').innerHTML = admins.length ? `<table>
+      listContainer.innerHTML = admins.length ? `<table>
         <thead><tr><th>ADMIN</th><th>ROLE</th><th>STATUS</th></tr></thead>
         <tbody>${admins.map((a) => `<tr>
           <td><span class="table-person"><span class="avatar">${esc(initials(a.name || a.email))}</span><span><b>${esc(a.name)} ${a.uid === user.uid ? '(You)' : ''}</b><small>${esc(a.email)}</small></span></span></td>
@@ -7789,25 +7940,9 @@ async function profilePage(el, user = state.user) {
         </tr>`).join('')}</tbody>
       </table>` : `<div class="empty-inline"><span>${ICON_EMPLOYEES}</span><b>No other admins</b></div>`;
     } catch (err) {
-      el.querySelector('#admin-list').innerHTML = `<div class="inline-error">${esc(friendlyError(err))}</div>`;
+      if (seq !== activeRenderSeq || state.page !== 'Profile') return;
+      const listContainer = el.querySelector('#admin-list');
+      if (listContainer) listContainer.innerHTML = `<div class="inline-error">${esc(friendlyError(err))}</div>`;
     }
-  }
-
-  el.querySelector('#profile-back-nav')?.addEventListener('click', () => {
-    if (state.member?.role === 'employee') {
-      navigateEmployeePage('Dashboard');
-    } else if (['coordinator', 'operator'].includes(state.member?.role)) {
-      state.page = 'Overview';
-      syncWebSectionUrl('Overview');
-      coordinatorHome(el);
-    } else {
-      navigatePage('Overview');
-    }
-  });
-
-  if (state.member?.role === 'employee') {
-    renderEmployeeBottomNav();
-  } else {
-    renderAdminBottomNav();
   }
 }

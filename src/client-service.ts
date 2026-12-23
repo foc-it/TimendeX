@@ -20,6 +20,7 @@ import {
 import { updateProfile, deleteUser, type User } from 'firebase/auth';
 import { auth, db } from './firebase.ts';
 import { validateSalaryConfig, calculateEmployeePayroll } from './payroll.ts';
+import { resolveMemberWorkSettings, sanitizeCustomSchedule } from './time.ts';
 import type { AttendanceRecord, CompanyWorkSettings } from './types.ts';
 
 // --- Crypto & formatting helpers ---
@@ -235,21 +236,25 @@ async function logAudit(companyId, uid, action, details) {
   }
 }
 
-async function clockMemberAttendance({ companyId, employeeUid, action, method = 'admin', markedByUid = null }) {
+async function clockMemberAttendance({ companyId, employeeUid, action, method = 'admin', markedByUid = null }: { companyId: string; employeeUid: string; action: string; method?: string; markedByUid?: string | null }) {
   const date = dayKey();
   const attCol = collection(db, `companies/${companyId}/attendance`);
   const todayQuery = query(attCol, where('employeeUid', '==', employeeUid), where('attendanceDate', '==', date));
-  const [companySnap, todaySnap] = await Promise.all([
+  const [companySnap, memberSnap, todaySnap] = await Promise.all([
     getDoc(doc(db, `companies/${companyId}`)),
+    getDoc(doc(db, `companies/${companyId}/members/${employeeUid}`)),
     getDocs(todayQuery)
   ]);
+  const settings = resolveMemberWorkSettings(
+    companySnap.data()?.settings,
+    memberSnap.exists() ? (memberSnap.data() as any) : null
+  );
   const now = Timestamp.now();
 
   if (action === 'in') {
     const activeDoc = todaySnap.docs.find((d) => !d.data().checkOut);
     if (activeDoc) throw new Error('Employee is currently clocked in. Please clock out before clocking in again.');
 
-    const settings = companySnap.data()?.settings || {};
     const [h, m] = (settings.scheduledStart || '09:00').split(':').map(Number);
     const scheduled = new Date(`${date}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00+05:30`);
     let scheduledEndTime = null;
@@ -294,7 +299,6 @@ async function clockMemberAttendance({ companyId, employeeUid, action, method = 
   const activeDoc = todaySnap.docs.find((d) => !d.data().checkOut);
   if (!activeDoc) throw new Error('Employee has no open attendance session to clock out.');
   const start = activeDoc.data().checkIn;
-  const settings = companySnap.data()?.settings || {};
   const calc = computeWorkingAndLateMinutes(start, now, settings);
   const updates: Record<string, any> = {
     checkOut: now,
@@ -385,6 +389,7 @@ export async function handleClientFirestoreCall(name: string, data: Record<strin
       }
 
       const inviteRole = ['admin', 'coordinator', 'operator'].includes(data.role) ? data.role : 'employee';
+      const customSchedule = inviteRole === 'employee' ? sanitizeCustomSchedule(data.customSchedule) : null;
       const invitationCode = randomHex(8).toUpperCase();
       const invitationCodeHash = await sha256Hex(invitationCode);
       const expiresAt = Timestamp.fromMillis(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -398,6 +403,7 @@ export async function handleClientFirestoreCall(name: string, data: Record<strin
         role: inviteRole,
         employeeCode,
         salaryConfig,
+        customSchedule,
         invitedBy: user.uid,
         invitationCodeHash,
         status: 'pending',
@@ -493,6 +499,7 @@ export async function handleClientFirestoreCall(name: string, data: Record<strin
         email: normalizedEmail,
         employeeCode: invite.employeeCode || '',
         salaryConfig: invite.salaryConfig || null,
+        customSchedule: invite.customSchedule || null,
         role: joinedRole,
         status: 'active',
         createdAt: serverTimestamp()
@@ -536,12 +543,14 @@ export async function handleClientFirestoreCall(name: string, data: Record<strin
       const role = prevSnap.data().role === 'owner'
         ? 'owner'
         : (['admin', 'coordinator', 'operator', 'employee'].includes(data.role) ? data.role : 'employee');
+      const customSchedule = role === 'coordinator' ? null : sanitizeCustomSchedule(data.customSchedule);
 
       await updateDoc(memberRef, {
         name,
         role,
         employeeCode,
         salaryConfig,
+        customSchedule,
         updatedAt: serverTimestamp()
       });
 
@@ -756,7 +765,8 @@ export async function handleClientFirestoreCall(name: string, data: Record<strin
             email: m.email || '',
             role: m.role,
             status: m.status,
-            employeeCode: m.employeeCode || ''
+            employeeCode: m.employeeCode || '',
+            customSchedule: m.customSchedule || null
           }))
         : rawMembers;
       const memberMap: Record<string, Record<string, any>> = Object.fromEntries(members.map((m) => [m.uid, m]));
@@ -773,7 +783,7 @@ export async function handleClientFirestoreCall(name: string, data: Record<strin
         let status = a.status;
 
         if (a.checkIn && a.checkOut) {
-          const calc = computeWorkingAndLateMinutes(a.checkIn, a.checkOut, settings);
+          const calc = computeWorkingAndLateMinutes(a.checkIn, a.checkOut, resolveMemberWorkSettings(settings, m as any));
           workingMinutes = calc.workingMinutes;
           lateMinutes = calc.lateMinutes;
           earlyMinutes = calc.earlyMinutes;
@@ -962,6 +972,7 @@ export async function handleClientFirestoreCall(name: string, data: Record<strin
         getDocs(collection(db, `companies/${companyId}/members`)),
         getDoc(doc(db, `companies/${companyId}`))
       ]);
+      const memberMap = Object.fromEntries(membersSnap.docs.map((x) => [x.id, x.data() as any]));
       const names = Object.fromEntries(membersSnap.docs.map((x) => [x.id, x.data().name]));
       const settings = compSnap.data()?.settings || {};
 
@@ -974,7 +985,7 @@ export async function handleClientFirestoreCall(name: string, data: Record<strin
         let status = a.status || 'PRESENT';
 
         if (a.checkIn && a.checkOut) {
-          const calc = computeWorkingAndLateMinutes(a.checkIn, a.checkOut, settings);
+          const calc = computeWorkingAndLateMinutes(a.checkIn, a.checkOut, resolveMemberWorkSettings(settings, memberMap[a.employeeUid]));
           workingMinutes = calc.workingMinutes;
           lateMinutes = calc.lateMinutes;
           earlyMinutes = calc.earlyMinutes;
@@ -1007,7 +1018,7 @@ export async function handleClientFirestoreCall(name: string, data: Record<strin
     case 'out':
     case 'checkOut': {
       const action = (name === 'checkIn' || name === 'in') ? 'in' : 'out';
-      const { companyId, compSnap } = await requireCompanyRole(
+      const { companyId, compSnap, member } = await requireCompanyRole(
         data.companyId,
         user,
         ['employee', 'owner', 'admin', 'coordinator', 'operator']
@@ -1075,7 +1086,7 @@ export async function handleClientFirestoreCall(name: string, data: Record<strin
           throw new Error('You are currently checked in. Please check out before checking in again.');
         }
 
-        const settings = compSnap.data()?.settings || {};
+        const settings = resolveMemberWorkSettings(compSnap.data()?.settings, member);
         const [h, m] = (settings.scheduledStart || '09:00').split(':').map(Number);
         const scheduled = new Date(`${date}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00+05:30`);
         let scheduledEndTime = null;
@@ -1122,7 +1133,7 @@ export async function handleClientFirestoreCall(name: string, data: Record<strin
         }
 
         const start = activeDoc.data().checkIn;
-        const settings = compSnap.data()?.settings || {};
+        const settings = resolveMemberWorkSettings(compSnap.data()?.settings, member);
         const calc = computeWorkingAndLateMinutes(start, now, settings);
 
         await updateDoc(activeDoc.ref, {
@@ -1149,7 +1160,8 @@ export async function handleClientFirestoreCall(name: string, data: Record<strin
       if (!snap.exists()) throw new Error('Attendance record not found.');
       const before = snap.data();
 
-      const settings = compSnap.data()?.settings || {};
+      const memberSnap = await getDoc(doc(db, `companies/${companyId}/members/${before.employeeUid}`));
+      const settings = resolveMemberWorkSettings(compSnap.data()?.settings, memberSnap.exists() ? (memberSnap.data() as any) : null);
       const calc = computeWorkingAndLateMinutes(data.checkIn, data.checkOut, settings);
       const checkInMs = Date.parse(data.checkIn || '');
       let checkOutMs = data.checkOut ? Date.parse(data.checkOut) : null;
@@ -1321,7 +1333,7 @@ export async function handleClientFirestoreCall(name: string, data: Record<strin
       ]);
 
       const settings = compSnap.data()?.settings || {};
-      const byEmployee = (rows, uid) => rows.filter((r) => r.data().employeeUid === uid).map((r) => {
+      const byEmployee = (rows, uid, memberData) => rows.filter((r) => r.data().employeeUid === uid).map((r) => {
         const a = r.data();
         let workingMinutes = Number(a.workingMinutes) || 0;
         let lateMinutes = Number(a.lateMinutes) || 0;
@@ -1329,7 +1341,7 @@ export async function handleClientFirestoreCall(name: string, data: Record<strin
         let status = a.status || 'PRESENT';
 
         if (a.checkIn && a.checkOut) {
-          const calc = computeWorkingAndLateMinutes(a.checkIn, a.checkOut, settings);
+          const calc = computeWorkingAndLateMinutes(a.checkIn, a.checkOut, resolveMemberWorkSettings(settings, memberData));
           workingMinutes = calc.workingMinutes;
           lateMinutes = calc.lateMinutes;
           overtimeMinutes = calc.overtimeMinutes;
@@ -1344,7 +1356,7 @@ export async function handleClientFirestoreCall(name: string, data: Record<strin
         if (!member.salaryConfig || member.salaryConfig.type === 'none') continue;
         const calculations = calculateEmployeePayroll({
           salaryConfig: member.salaryConfig,
-          attendance: byEmployee(attSnap.docs, memberDoc.id),
+          attendance: byEmployee(attSnap.docs, memberDoc.id, member),
           approvedLeaves: leavesSnap.docs.filter((l) => l.data().employeeUid === memberDoc.id).map((l) => l.data() as any),
           adjustments: adjSnap.docs.filter((a) => a.data().employeeUid === memberDoc.id).map((a) => a.data() as any),
           month,
@@ -1490,7 +1502,7 @@ export async function handleClientFirestoreCall(name: string, data: Record<strin
           getDocs(collection(db, `companies/${companyId}/members`)),
           getDoc(doc(db, `companies/${companyId}`))
         ]);
-        const names = Object.fromEntries(members.docs.map((m) => [m.id, m.data().name]));
+        const membersMap = Object.fromEntries(members.docs.map((m) => [m.id, m.data() as any]));
         const settings = comp.data()?.settings || {};
         rows = snap.docs.map((x) => {
           const a = x.data();
@@ -1500,7 +1512,7 @@ export async function handleClientFirestoreCall(name: string, data: Record<strin
           let overtimeMinutes = Number(a.overtimeMinutes) || 0;
           let status = a.status || 'PRESENT';
           if (a.checkIn && a.checkOut) {
-            const calc = computeWorkingAndLateMinutes(a.checkIn, a.checkOut, settings);
+            const calc = computeWorkingAndLateMinutes(a.checkIn, a.checkOut, resolveMemberWorkSettings(settings, membersMap[a.employeeUid]));
             workingMinutes = calc.workingMinutes;
             lateMinutes = calc.lateMinutes;
             earlyMinutes = calc.earlyMinutes;
@@ -1509,7 +1521,7 @@ export async function handleClientFirestoreCall(name: string, data: Record<strin
           }
           return {
             ...a,
-            employeeName: names[a.employeeUid] || 'Team member',
+            employeeName: membersMap[a.employeeUid]?.name || 'Team member',
             workingMinutes,
             lateMinutes,
             earlyMinutes,
@@ -1555,6 +1567,7 @@ export async function handleClientFirestoreCall(name: string, data: Record<strin
           email: inviteData.email,
           employeeCode: inviteData.employeeCode || '',
           salaryConfig: inviteData.salaryConfig || null,
+          customSchedule: inviteData.customSchedule || null,
           role: inviteData.role || 'employee',
           status: 'pending',
           isInvite: true,
